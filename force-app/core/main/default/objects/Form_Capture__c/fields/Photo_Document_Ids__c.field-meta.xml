@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Photo_Document_Ids__c</fullName>
+    <description>ContentDocument Ids das fotos (separados por vírgula).</description>
+    <externalId>false</externalId>
+    <label>Photo Document Ids</label>
+    <length>255</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

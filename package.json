@@ -1,0 +1,16 @@
+{
+  "name": "sf-form-capture-agent",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Agentforce: preencher registos a partir de fotos de fichas em papel, com revisão humana.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "lint": "eslint force-app/core/main/default/lwc",
+    "test": "sfdx-lwc-jest"
+  },
+  "devDependencies": {
+    "@salesforce/eslint-config-lwc": "^3.5.3",
+    "@salesforce/sfdx-lwc-jest": "^5.1.0",
+    "eslint": "^8.57.0"
+  }
+}

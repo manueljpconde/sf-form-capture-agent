@@ -1,0 +1,25 @@
+{
+  "packageDirectories": [
+    {
+      "path": "force-app/core",
+      "default": true,
+      "package": "Form Capture Agent",
+      "versionName": "V1",
+      "versionNumber": "1.0.0.NEXT",
+      "versionDescription": "Motor genérico: ler fotos de fichas em papel e propor valores para revisão humana."
+    },
+    {
+      "path": "force-app/agent",
+      "default": false
+    },
+    {
+      "path": "config/examples/contact-intake",
+      "default": false
+    }
+  ],
+  "name": "sf-form-capture-agent",
+  "namespace": "",
+  "sfdcLoginUrl": "https://login.salesforce.com",
+  "sourceApiVersion": "66.0",
+  "packageAliases": {}
+}

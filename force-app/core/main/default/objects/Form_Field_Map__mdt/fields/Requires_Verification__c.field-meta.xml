@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Requires_Verification__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Itens com leitura menos fiável (ex.: opções em texto corrido). O valor é proposto mas aparece marcado "verificar" no ecrã de revisão.</description>
+    <label>Requires Verification</label>
+    <type>Checkbox</type>
+</CustomField>

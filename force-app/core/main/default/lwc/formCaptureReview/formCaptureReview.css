@@ -1,0 +1,11 @@
+.viewer { border: 1px solid var(--slds-g-color-border-base-1, #c9c9c9); border-radius: .25rem; max-height: 70vh; overflow: auto; background: #f3f3f3; text-align: center; }
+.photo { max-width: 100%; cursor: zoom-in; }
+.photo-zoom { max-width: none; width: 180%; cursor: zoom-out; }
+.row-flagged { background: #fef1e8; }
+.row-differs { background: #eef4ff; }
+.raw { font-size: .75rem; color: #706e6b; margin-top: .125rem; }
+.review-table td { vertical-align: top; }
+.tag { display: inline-block; white-space: normal; font-size: .75rem; line-height: 1.1rem; padding: 0 .375rem; margin: 0 .25rem .25rem 0; border-radius: .25rem; }
+.tag-warn { background: #fddde3; color: #8c4b02; background-color: #fef0cd; }
+.tag-info { background: #d8e6fe; color: #0b5cab; }
+.tag-verify { background: #ecebea; color: #3e3e3c; }

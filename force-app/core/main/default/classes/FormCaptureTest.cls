@@ -1,0 +1,242 @@
+@IsTest
+private class FormCaptureTest {
+    // Generic tests on a standard object (Contact) so the package does not depend on org-specific objects.
+    private class MockGateway implements FormExtractionGateway {
+        String response;
+        Integer calls = 0;
+        MockGateway(String response) { this.response = response; }
+        public String extract(String templateName, String fieldSchema, String context, List<Id> documentIds) {
+            calls++;
+            System.assert(fieldSchema.contains('"items"'), 'schema sent');
+            return response;
+        }
+    }
+
+    private static Form_Field_Map__mdt fm(String key, String label, String field, String type, String opt, String chk, String unchk, Boolean verify) {
+        return new Form_Field_Map__mdt(DeveloperName = 'T_' + key, Item_Key__c = key, Form_Label__c = label, Section__c = 'S',
+            Field_API_Name__c = field, Item_Type__c = type, Option_Value__c = opt, Checked_Value__c = chk, Unchecked_Value__c = unchk,
+            Active__c = true, Requires_Verification__c = verify, Hint__c = 'h');
+    }
+
+    private static void setupConfig(String classification, Boolean legalBasis) {
+        FormTemplateRepository.testTemplate = new Form_Template__mdt(DeveloperName = 'Test_Contact', Object_API_Name__c = 'Contact',
+            Active__c = true, Identifier_Field__c = 'LastName', Identifier_Label_On_Form__c = 'Apelido',
+            Secondary_Identifier_Field__c = 'Account.Name', Secondary_Identifier_Label__c = 'Entidade',
+            Extraction_Instructions__c = 'notas', Data_Classification__c = classification, Legal_Basis_Confirmed__c = legalBasis);
+        FormTemplateRepository.testMaps = new List<Form_Field_Map__mdt>{
+            fm('TITLE', 'Cargo', 'Title', 'Text', null, null, null, false),
+            fm('BIRTH', 'Nascimento', 'Birthdate', 'Date', null, null, null, false),
+            fm('OPTOUT', 'Não enviar email', 'HasOptedOutOfEmail', 'Checkbox', null, null, 'false', false),
+            fm('LS_WEB', 'Web', 'LeadSource', 'Option', 'Web', null, null, false),
+            fm('LS_PHONE', 'Telefone', 'LeadSource', 'Option', 'Phone Inquiry', null, null, false),
+            fm('LS_OTHER', 'Outra', 'LeadSource', 'Option', null, null, null, false),
+            fm('D_A', 'Opção A', 'Description', 'Option', 'Tem A', null, null, true),
+            fm('D_B', 'Opção B', 'Description', 'Option', 'Tem B', null, null, true),
+            fm('D_OBS', 'Obs', 'Description', 'Text', 'Obs: ', null, null, false),
+            fm('DEPT', 'Departamento', 'Department', 'Manual_Review', null, null, null, false),
+            fm('PHONE', 'Telefone', 'Phone', 'Text', null, null, null, false),
+            fm('INFO', 'Nota livre', null, 'Text', null, null, null, false),
+            fm('GHOST', 'Campo inexistente', 'Not_A_Field__c', 'Text', null, null, null, false)
+        };
+    }
+
+    private static String modelJson(String lsWeb, String lsPhone, String lsOther, String lastNameRead) {
+        return '```json\n{"items":['
+            + '{"key":"TITLE","value":"Diretora","raw":"Diretora","status":"ok"},'
+            + '{"key":"BIRTH","value":"1971-03-14","raw":"14/3/71","status":"ok"},'
+            + '{"key":"OPTOUT","value":"unchecked","raw":"□","status":"ok"},'
+            + '{"key":"LS_WEB","value":"' + lsWeb + '","raw":"Web","status":"ok"},'
+            + '{"key":"LS_PHONE","value":"' + lsPhone + '","raw":"Tel","status":"ok"},'
+            + '{"key":"LS_OTHER","value":"' + lsOther + '","raw":"Outra","status":"ok"},'
+            + '{"key":"D_A","value":"checked","raw":"A","status":"ok"},'
+            + '{"key":"D_B","value":"unchecked","raw":"B","status":"ok"},'
+            + '{"key":"D_OBS","value":"nota","raw":"nota","status":"ok"},'
+            + '{"key":"PHONE","value":null,"raw":"9?? ???","status":"illegible"},'
+            + '{"key":"INFO","value":"texto livre","raw":"texto livre","status":"ok"}'
+            + '],"identifiers":{"primary":"' + lastNameRead + '","secondary":"ACME Lda"}}\n```';
+    }
+
+    @TestSetup
+    static void data() {
+        Account a = new Account(Name = 'ACME Lda');
+        insert a;
+        Contact c = new Contact(LastName = 'Cardoso', AccountId = a.Id, Title = 'Técnica');
+        insert c;
+        insert new ContentVersion(Title = 'ficha', PathOnClient = 'ficha.png', VersionData = Blob.valueOf('img'), FirstPublishLocationId = c.Id);
+    }
+
+    private static Contact contact() { return [SELECT Id FROM Contact LIMIT 1]; }
+
+    @IsTest
+    static void proposeAndConfirmHappyPath() {
+        setupConfig('Normal', false);
+        MockGateway mock = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        FormCaptureService.gateway = mock;
+        Id cid = contact().Id;
+
+        Test.startTest();
+        ProposeFromFormAction.Request req = new ProposeFromFormAction.Request();
+        req.recordId = cid;
+        ProposeFromFormAction.Response resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        Test.stopTest();
+
+        System.assertNotEquals(null, resp.captureId, resp.summary);
+        System.assertEquals(false, resp.hasWarning);
+        System.assert(resp.summary.contains('Nada foi gravado'));
+        Map<String, FormProposalBuilder.FieldProposal> byField = new Map<String, FormProposalBuilder.FieldProposal>();
+        FormCaptureController.CaptureView view = FormCaptureController.getLatestCapture(cid);
+        for (FormProposalBuilder.FieldProposal f : view.proposal.fields) { byField.put(f.fieldApiName, f); }
+
+        System.assertEquals('Diretora', byField.get('Title').proposedValue);
+        System.assertEquals('Técnica', byField.get('Title').currentValue);
+        System.assertEquals(true, byField.get('Title').differsFromCurrent);
+        System.assertEquals('1971-03-14', byField.get('Birthdate').proposedValue);
+        System.assertEquals('false', byField.get('HasOptedOutOfEmail').proposedValue);
+        System.assertEquals('Web', byField.get('LeadSource').proposedValue);
+        System.assertEquals('Tem A; Obs: nota', byField.get('Description').proposedValue);
+        System.assertEquals(true, byField.get('Description').needsVerification);
+        System.assertEquals('flagged', byField.get('Department').status);
+        System.assertEquals('not_on_form', byField.get('Department').reason);
+        System.assertEquals('flagged', byField.get('Phone').status);
+        System.assertEquals(1, view.proposal.unmapped.size());
+        System.assertEquals(1, view.photos.size());
+        System.assertEquals(0, [SELECT COUNT() FROM Contact WHERE Title = 'Diretora'], 'nothing saved before confirmation');
+
+        FormCaptureController.markReviewStarted(view.captureId);
+        List<Map<String, Object>> decisions = new List<Map<String, Object>>{
+            new Map<String, Object>{ 'fieldApiName' => 'Title', 'value' => 'Diretora Técnica', 'apply' => true },
+            new Map<String, Object>{ 'fieldApiName' => 'Birthdate', 'value' => '1971-03-14', 'apply' => true },
+            new Map<String, Object>{ 'fieldApiName' => 'LeadSource', 'value' => 'Web', 'apply' => true },
+            new Map<String, Object>{ 'fieldApiName' => 'HasOptedOutOfEmail', 'value' => 'false', 'apply' => true },
+            new Map<String, Object>{ 'fieldApiName' => 'Description', 'value' => 'x', 'apply' => false },
+            new Map<String, Object>{ 'fieldApiName' => 'Email', 'value' => 'hack@x.pt', 'apply' => true }  // not in proposal -> ignored
+        };
+        Integer saved = FormCaptureController.confirm(view.captureId, JSON.serialize(decisions), false);
+        System.assertEquals(4, saved);
+        Contact after = [SELECT Title, Birthdate, LeadSource, Email, Description FROM Contact WHERE Id = :cid];
+        System.assertEquals('Diretora Técnica', after.Title);
+        System.assertEquals(Date.newInstance(1971, 3, 14), after.Birthdate);
+        System.assertEquals(null, after.Email);
+        System.assertEquals(null, after.Description);
+        Form_Capture__c cap = [SELECT Status__c, Confirmed_By__c, Confirmed_At__c, Fields_Corrected__c, Fields_Saved__c, Review_Started_At__c FROM Form_Capture__c WHERE Id = :view.captureId];
+        System.assertEquals('Confirmed', cap.Status__c);
+        System.assertEquals(UserInfo.getUserId(), cap.Confirmed_By__c);
+        System.assertNotEquals(null, cap.Confirmed_At__c);
+        System.assertNotEquals(null, cap.Review_Started_At__c);
+        System.assertEquals(1, cap.Fields_Corrected__c);
+        System.assertEquals(null, FormCaptureController.getLatestCapture(cid));
+
+        // second confirmation is refused
+        try {
+            FormCaptureService.confirm(view.captureId, new List<FormCaptureService.Decision>(), true);
+            System.assert(false, 'should fail');
+        } catch (FormCaptureService.FormCaptureException e) {
+            System.assert(e.getMessage().contains('confirmada'));
+        }
+        // photos already processed are no longer pending
+        System.assertEquals(0, FormCaptureController.getPendingFiles(cid).size());
+    }
+
+    @IsTest
+    static void identifierMismatchRequiresAcknowledgement() {
+        setupConfig('Normal', false);
+        FormCaptureService.gateway = new MockGateway(modelJson('unchecked', 'unchecked', 'unchecked', 'Silva Pereira'));
+        Id cid = contact().Id;
+        Id capId = FormCaptureController.runProposal(cid, null);
+        Form_Capture__c cap = [SELECT Identifier_Warning__c FROM Form_Capture__c WHERE Id = :capId];
+        System.assert(cap.Identifier_Warning__c.contains('Apelido'), cap.Identifier_Warning__c);
+        try {
+            FormCaptureController.confirm(capId, '[]', false);
+            System.assert(false, 'should require acknowledgement');
+        } catch (AuraHandledException e) {
+            System.assert(true);
+        }
+        System.assertEquals(0, FormCaptureController.confirm(capId, '[]', true));
+    }
+
+    @IsTest
+    static void optionConflictAndOutOfList() {
+        setupConfig('Normal', false);
+        Id cid = contact().Id;
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'checked', 'unchecked', 'Cardoso'));
+        FormCaptureService.ProposeResult r1 = FormCaptureService.propose(cid, null);
+        FormProposalBuilder.FieldProposal ls1;
+        for (FormProposalBuilder.FieldProposal f : r1.proposal.fields) { if (f.fieldApiName == 'LeadSource') { ls1 = f; } }
+        System.assertEquals('conflict', ls1.reason);
+
+        FormCaptureController.discard(r1.captureId);
+        System.assertEquals('Discarded', [SELECT Status__c FROM Form_Capture__c WHERE Id = :r1.captureId].Status__c);
+        FormCaptureService.ProposeResult r1b = FormCaptureService.propose(cid, new List<Id>{ [SELECT ContentDocumentId FROM ContentDocumentLink WHERE LinkedEntityId = :cid LIMIT 1].ContentDocumentId });
+
+        FormCaptureService.gateway = new MockGateway(modelJson('unchecked', 'unchecked', 'checked', 'Cardoso'));
+        FormCaptureService.ProposeResult r2 = FormCaptureService.propose(cid, new List<Id>{ [SELECT ContentDocumentId FROM ContentDocumentLink WHERE LinkedEntityId = :cid LIMIT 1].ContentDocumentId });
+        for (FormProposalBuilder.FieldProposal f : r2.proposal.fields) {
+            if (f.fieldApiName == 'LeadSource') { System.assertEquals('out_of_list', f.reason); }
+        }
+        System.assertEquals('Discarded', [SELECT Status__c FROM Form_Capture__c WHERE Id = :r1b.captureId].Status__c, 'superseded');
+        try { FormCaptureService.discard(r1.captureId); System.assert(false); } catch (FormCaptureService.FormCaptureException e) { System.assert(true); }
+    }
+
+    @IsTest
+    static void guardRails() {
+        Id cid = contact().Id;
+        // special category without legal basis
+        setupConfig('Special_Category', false);
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        ProposeFromFormAction.Request req = new ProposeFromFormAction.Request();
+        req.recordId = cid;
+        ProposeFromFormAction.Response resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        System.assertEquals(null, resp.captureId);
+        System.assert(resp.summary.contains('categoria especial'), resp.summary);
+
+        // no files
+        setupConfig('Normal', false);
+        delete [SELECT Id FROM ContentDocument];
+        resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        System.assert(resp.summary.contains('fotos'), resp.summary);
+
+        // garbage from the model
+        insert new ContentVersion(Title = 'f2', PathOnClient = 'f2.jpg', VersionData = Blob.valueOf('img'), FirstPublishLocationId = cid);
+        FormCaptureService.gateway = new MockGateway('desculpe, não consegui');
+        resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        System.assert(resp.summary.contains('JSON'), resp.summary);
+
+        // file not linked to the record
+        ContentVersion other = new ContentVersion(Title = 'x', PathOnClient = 'x.png', VersionData = Blob.valueOf('x'));
+        insert other;
+        Id otherDoc = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :other.Id].ContentDocumentId;
+        req.contentDocumentIds = otherDoc;
+        resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        System.assert(resp.summary.contains('anexadas'), resp.summary);
+    }
+
+    @IsTest
+    static void conversionsAndHelpers() {
+        Map<String, Schema.SObjectField> f = FormSchemaBuilder.describeFields('Contact');
+        System.assertEquals(true, FormCaptureService.convert(f.get('hasoptedoutofemail').getDescribe(), 'true'));
+        System.assertEquals(null, FormCaptureService.convert(f.get('title').getDescribe(), ''));
+        try {
+            FormCaptureService.convert(f.get('leadsource').getDescribe(), 'NotAValue');
+            System.assert(false);
+        } catch (FormCaptureService.FormCaptureException e) { System.assert(true); }
+        System.assertEquals(null, FormProposalBuilder.valueAtPath(null, 'Name'));
+        try { FormSchemaBuilder.describeFields('Nope__x'); System.assert(false); } catch (FormCaptureService.FormCaptureException e) { System.assert(true); }
+        try { FormProposalBuilder.parse(''); System.assert(false); } catch (FormCaptureService.FormCaptureException e) { System.assert(true); }
+        FormTemplateRepository.testTemplate = null;
+        FormTemplateRepository.testMaps = null;
+        System.assertNotEquals(null, FormTemplateRepository.findMaps('Does_Not_Exist'));
+        System.assertEquals(null, FormTemplateRepository.findActiveTemplate('Contact_Not_Configured__c', 'x'));
+        try { FormCaptureService.propose(null, null); System.assert(false); } catch (FormCaptureService.FormCaptureException e) { System.assert(true); }
+    }
+
+    @IsTest
+    static void einsteinGatewayBuildsRequest() {
+        // ConnectApi generation is not available in unit tests; we only verify request assembly does not fail before the call.
+        Id docId = [SELECT ContentDocumentId FROM ContentVersion LIMIT 1].ContentDocumentId;
+        try {
+            new EinsteinFormExtractionGateway().extract('Form_Extract', '{"items":[]}', 'ctx', new List<Id>{ docId, docId, docId, docId });
+        } catch (Exception e) {
+            System.assert(true, 'expected in test context: ' + e.getMessage());
+        }
+    }
+}

@@ -1,0 +1,139 @@
+<template>
+    <lightning-card title="Revisão de Ficha" icon-name="standard:document_reference">
+        <div slot="actions">
+            <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar" title="Atualizar" onclick={handleRefresh}></lightning-button-icon>
+        </div>
+        <div class="slds-p-horizontal_medium slds-p-bottom_medium">
+            <template lwc:if={loading}>
+                <lightning-spinner alternative-text="A carregar" size="small"></lightning-spinner>
+            </template>
+            <template lwc:if={error}>
+                <div class="slds-text-color_error">{error}</div>
+            </template>
+
+            <!-- no proposal yet: upload + run -->
+            <template lwc:if={noCapture}>
+                <p class="slds-m-bottom_small">Carregue as fotos da ficha em papel (uma por página). Depois peça ao agente para a preencher, ou clique em <b>Ler ficha</b>.</p>
+                <lightning-file-upload label="Fotos da ficha" name="formPhotos" accept={acceptedFormats} record-id={recordId}
+                    onuploadfinished={handleUploadFinished} multiple></lightning-file-upload>
+                <template lwc:if={hasPending}>
+                    <div class="slds-m-top_small slds-text-title">Fotos por processar</div>
+                    <ul class="slds-list_dotted slds-m-bottom_small">
+                        <template for:each={pendingFiles} for:item="f">
+                            <li key={f.documentId}>{f.title}</li>
+                        </template>
+                    </ul>
+                    <lightning-button variant="brand" label="Ler ficha" icon-name="utility:magicwand" onclick={handleRun} disabled={working}></lightning-button>
+                    <template lwc:if={working}>
+                        <span class="slds-m-left_small slds-text-color_weak">A ler a ficha… pode demorar até 30 segundos.</span>
+                    </template>
+                </template>
+            </template>
+
+            <!-- proposal review -->
+            <template lwc:if={hasCapture}>
+                <template lwc:if={warning}>
+                    <div class="slds-notify slds-notify_alert slds-alert_warning slds-m-bottom_small" role="alert">
+                        <lightning-icon icon-name="utility:warning" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                        <span>{warning}</span>
+                    </div>
+                    <lightning-input type="checkbox" label="Confirmo que esta ficha pertence a este registo" checked={warningAcknowledged} onchange={handleAck} class="slds-m-bottom_small"></lightning-input>
+                </template>
+
+                <div class="slds-grid slds-wrap slds-gutters_small">
+                    <div class="slds-col slds-size_1-of-1 slds-large-size_5-of-12">
+                        <div class="viewer">
+                            <template lwc:if={photoUrl}>
+                                <img src={photoUrl} class={photoClass} alt="Foto da ficha" onclick={toggleZoom} />
+                            </template>
+                        </div>
+                        <div class="slds-grid slds-grid_align-spread slds-m-top_x-small">
+                            <lightning-button-group>
+                                <lightning-button-icon icon-name="utility:chevronleft" alternative-text="Anterior" onclick={prevPhoto} disabled={prevDisabled}></lightning-button-icon>
+                                <lightning-button-icon icon-name="utility:chevronright" alternative-text="Seguinte" onclick={nextPhoto} disabled={nextDisabled}></lightning-button-icon>
+                            </lightning-button-group>
+                            <span class="slds-text-color_weak">{photoLabel}</span>
+                            <lightning-button-group>
+                                <lightning-button-icon icon-name="utility:zoomin" alternative-text="Zoom" onclick={toggleZoom}></lightning-button-icon>
+                                <lightning-button-icon icon-name="utility:preview" alternative-text="Abrir pré-visualização" onclick={openPreview}></lightning-button-icon>
+                            </lightning-button-group>
+                        </div>
+                    </div>
+
+                    <div class="slds-col slds-size_1-of-1 slds-large-size_7-of-12">
+                        <div class="slds-m-bottom_x-small slds-text-color_weak">
+                            Marque "Aplicar" nos campos a gravar. Os campos assinalados não foram lidos com segurança: preencha-os manualmente se necessário. Um valor existente só é substituído se marcar "Aplicar".
+                        </div>
+                        <table class="slds-table slds-table_bordered slds-table_cell-buffer slds-table_fixed-layout review-table">
+                            <thead>
+                                <tr class="slds-line-height_reset">
+                                    <th style="width:22%">Campo</th>
+                                    <th style="width:15%">Valor atual</th>
+                                    <th style="width:35%">Proposto</th>
+                                    <th style="width:18%">Estado</th>
+                                    <th style="width:10%">Aplicar</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <template for:each={rows} for:item="r">
+                                    <tr key={r.key} class={r.rowClass}>
+                                        <td class="slds-cell-wrap">{r.label}</td>
+                                        <td class="slds-cell-wrap">{r.currentValue}</td>
+                                        <td class="slds-cell-wrap">
+                                            <template lwc:if={r.isPicklist}>
+                                                <lightning-combobox variant="label-hidden" label={r.label} options={r.options} value={r.value} data-key={r.key} onchange={handleValueChange} placeholder="—"></lightning-combobox>
+                                            </template>
+                                            <template lwc:elseif={r.isMulti}>
+                                                <lightning-checkbox-group label={r.label} variant="label-hidden" options={r.options} value={r.multiValue} data-key={r.key} onchange={handleValueChange}></lightning-checkbox-group>
+                                            </template>
+                                            <template lwc:elseif={r.isBoolean}>
+                                                <lightning-combobox variant="label-hidden" label={r.label} options={r.booleanOptions} value={r.value} data-key={r.key} onchange={handleValueChange} placeholder="—"></lightning-combobox>
+                                            </template>
+                                            <template lwc:elseif={r.isDate}>
+                                                <lightning-input type="date" variant="label-hidden" label={r.label} value={r.value} data-key={r.key} onchange={handleValueChange}></lightning-input>
+                                            </template>
+                                            <template lwc:elseif={r.isNumber}>
+                                                <lightning-input type="number" step="any" variant="label-hidden" label={r.label} value={r.value} data-key={r.key} onchange={handleValueChange}></lightning-input>
+                                            </template>
+                                            <template lwc:elseif={r.isTextArea}>
+                                                <lightning-textarea variant="label-hidden" label={r.label} value={r.value} data-key={r.key} max-length={r.maxLength} onchange={handleValueChange}></lightning-textarea>
+                                            </template>
+                                            <template lwc:else>
+                                                <lightning-input type="text" variant="label-hidden" label={r.label} value={r.value} data-key={r.key} max-length={r.maxLength} onchange={handleValueChange}></lightning-input>
+                                            </template>
+                                            <template lwc:if={r.raw}>
+                                                <div class="raw" title="Texto lido na ficha">Lido: {r.raw}</div>
+                                            </template>
+                                        </td>
+                                        <td class="slds-cell-wrap">
+                                            <template lwc:if={r.flagged}><span class="tag tag-warn">{r.reasonLabel}</span></template>
+                                            <template lwc:if={r.differs}><span class="tag tag-info">Difere do atual</span></template>
+                                            <template lwc:if={r.verify}><span class="tag tag-verify">Verificar</span></template>
+                                        </td>
+                                        <td>
+                                            <lightning-input type="checkbox" label="Aplicar" variant="label-hidden" checked={r.apply} data-key={r.key} onchange={handleApplyChange}></lightning-input>
+                                        </td>
+                                    </tr>
+                                </template>
+                            </tbody>
+                        </table>
+
+                        <template lwc:if={hasUnmapped}>
+                            <div class="slds-m-top_small slds-text-title">Outra informação lida na ficha (não é gravada)</div>
+                            <ul class="slds-list_dotted">
+                                <template for:each={unmapped} for:item="u">
+                                    <li key={u.label}><b>{u.label}:</b> {u.raw}</li>
+                                </template>
+                            </ul>
+                        </template>
+
+                        <div class="slds-m-top_medium slds-grid slds-grid_align-end">
+                            <lightning-button label="Descartar proposta" onclick={handleDiscard} disabled={working} class="slds-m-right_x-small"></lightning-button>
+                            <lightning-button variant="brand" label={confirmLabel} onclick={handleConfirm} disabled={confirmDisabled}></lightning-button>
+                        </div>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </lightning-card>
+</template>

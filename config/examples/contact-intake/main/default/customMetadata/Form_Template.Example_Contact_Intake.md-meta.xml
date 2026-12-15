@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomMetadata xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+    <label>Exemplo – Ficha de inscrição (Contacto)</label>
+    <protected>false</protected>
+    <values>
+        <field>Object_API_Name__c</field>
+        <value xsi:type="xsd:string">Contact</value>
+    </values>
+    <values>
+        <field>Version_Label__c</field>
+        <value xsi:type="xsd:string">Ficha de inscrição (exemplo genérico)</value>
+    </values>
+    <values>
+        <field>Active__c</field>
+        <value xsi:type="xsd:boolean">true</value>
+    </values>
+    <values>
+        <field>Identifier_Field__c</field>
+        <value xsi:type="xsd:string">Name</value>
+    </values>
+    <values>
+        <field>Identifier_Label_On_Form__c</field>
+        <value xsi:type="xsd:string">Nome completo</value>
+    </values>
+    <values>
+        <field>Secondary_Identifier_Field__c</field>
+        <value xsi:type="xsd:string">Account.Name</value>
+    </values>
+    <values>
+        <field>Secondary_Identifier_Label__c</field>
+        <value xsi:type="xsd:string">Entidade</value>
+    </values>
+    <values>
+        <field>Extraction_Instructions__c</field>
+        <value xsi:type="xsd:string">As opções são assinaladas com ✓ ou X imediatamente antes do texto da opção. Datas em DD/MM/AAAA.</value>
+    </values>
+    <values>
+        <field>Prompt_Template__c</field>
+        <value xsi:type="xsd:string">Form_Extract</value>
+    </values>
+    <values>
+        <field>Data_Classification__c</field>
+        <value xsi:type="xsd:string">Normal</value>
+    </values>
+    <values>
+        <field>Legal_Basis_Confirmed__c</field>
+        <value xsi:type="xsd:boolean">false</value>
+    </values>
+</CustomMetadata>

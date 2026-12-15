@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Item_Type__c</fullName>
+    <description>Option = uma opção de uma linha com várias opções; Manual_Review = campo sem equivalente na ficha, sempre vazio e assinalado.</description>
+    <label>Item Type</label>
+    <required>false</required>
+    <type>Picklist</type>
+    <valueSet>
+        <restricted>true</restricted>
+        <valueSetDefinition>
+            <sorted>false</sorted>
+            <value>
+                <fullName>Checkbox</fullName>
+                <default>true</default>
+                <label>Checkbox</label>
+            </value>
+            <value>
+                <fullName>Option</fullName>
+                <default>false</default>
+                <label>Opção de grupo</label>
+            </value>
+            <value>
+                <fullName>Text</fullName>
+                <default>false</default>
+                <label>Texto</label>
+            </value>
+            <value>
+                <fullName>Number</fullName>
+                <default>false</default>
+                <label>Número</label>
+            </value>
+            <value>
+                <fullName>Date</fullName>
+                <default>false</default>
+                <label>Data</label>
+            </value>
+            <value>
+                <fullName>Manual_Review</fullName>
+                <default>false</default>
+                <label>Revisão manual (não lido)</label>
+            </value>
+        </valueSetDefinition>
+    </valueSet>
+</CustomField>

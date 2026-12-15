@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Legal_Basis_Confirmed__c</fullName>
+    <defaultValue>false</defaultValue>
+    <description>Obrigatório para templates de categoria especial; sem isto o motor recusa processar.</description>
+    <label>Legal Basis and DPIA Confirmed</label>
+    <type>Checkbox</type>
+</CustomField>

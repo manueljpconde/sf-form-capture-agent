@@ -1,0 +1,36 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  lwc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install
+      - run: npm run lint
+      - run: npm test
+  apex:
+    # Requer o segredo SF_AUTH_URL (URL de autenticação de uma org de integração
+    # com Agentforce e Einstein Generative AI ativos). Sem o segredo, este job não corre.
+    runs-on: ubuntu-latest
+    env:
+      SF_AUTH_URL: ${{ secrets.SF_AUTH_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.SF_AUTH_URL != ''
+      - name: Instalar Salesforce CLI
+        if: env.SF_AUTH_URL != ''
+        run: npm install --global @salesforce/cli
+      - name: Autenticar org de integração
+        if: env.SF_AUTH_URL != ''
+        run: |
+          echo "$SF_AUTH_URL" > auth.txt
+          sf org login sfdx-url --sfdx-url-file auth.txt --alias ci
+          rm auth.txt
+      - name: Deploy do motor com testes Apex
+        if: env.SF_AUTH_URL != ''
+        run: sf project deploy start --source-dir force-app/core -o ci --test-level RunSpecifiedTests --tests FormCaptureTest --wait 30
