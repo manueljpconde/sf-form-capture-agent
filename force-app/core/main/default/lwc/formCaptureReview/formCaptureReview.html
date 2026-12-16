@@ -162,7 +162,15 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <template for:each={rows} for:item="r">
+                                <template for:each={visibleRows} for:item="r">
+                                    <template lwc:if={r.isToggle}>
+                                        <tr key={r.key} class="fcr-manual-toggle">
+                                            <td colspan="5">
+                                                <lightning-button variant="base" label={r.label} icon-name={r.icon} onclick={toggleManual}></lightning-button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                    <template lwc:else>
                                     <tr key={r.key} class={r.rowClass}>
                                         <td class="slds-cell-wrap">{r.label}</td>
                                         <td class="slds-cell-wrap">{r.currentValue}</td>
@@ -201,6 +209,7 @@
                                             <lightning-input type="checkbox" label="Aplicar" variant="label-hidden" checked={r.apply} data-key={r.key} onchange={handleApplyChange}></lightning-input>
                                         </td>
                                     </tr>
+                                    </template>
                                 </template>
                             </tbody>
                         </table>
@@ -218,6 +227,9 @@
                             <lightning-button label="Descartar proposta" onclick={handleDiscard} disabled={working} class="slds-m-right_x-small"></lightning-button>
                             <lightning-button variant="brand" label={confirmLabel} onclick={handleConfirm} disabled={confirmDisabled}></lightning-button>
                         </div>
+                        <template lwc:if={needsAck}>
+                            <div class="fcr-ack-hint slds-text-color_error slds-text-align_right slds-m-top_x-small">Para gravar, confirme primeiro que esta ficha pertence a este registo (aviso no topo).</div>
+                        </template>
                     </div>
                 </div>
             </template>

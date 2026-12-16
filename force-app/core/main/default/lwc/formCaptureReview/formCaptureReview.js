@@ -17,7 +17,7 @@ import { buildPdfFromJpegs, toBase64 } from './pdfBuilder';
 const REASONS = {
     illegible: 'Ilegível',
     uncertain: 'Duvidoso',
-    not_found: 'Não encontrado',
+    not_found: 'Em branco na ficha',
     out_of_list: 'Fora da lista',
     not_on_form: 'Preencher à mão',
     conflict: 'Várias opções',
@@ -157,6 +157,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
                 verify: f.needsVerification,
                 reasonLabel: flagged ? REASONS[f.reason] || f.reason : '',
                 rowClass: flagged ? 'row row-flagged' : differs ? 'row row-differs' : 'row',
+                manual: flagged && f.reason === 'not_on_form',
                 isPicklist: type === 'PICKLIST',
                 isMulti: type === 'MULTIPICKLIST',
                 isBoolean: type === 'BOOLEAN',
@@ -197,6 +198,22 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     get photoLabel() { return this.photos.length ? `${this.photoIndex + 1} / ${this.photos.length}` : ''; }
     get prevDisabled() { return this.photoIndex === 0; }
     get nextDisabled() { return this.photoIndex >= this.photos.length - 1; }
+    // fields the form does not cover ("Preencher à mão") are grouped at the end, collapsed by default
+    showManual = false;
+    get manualRows() { return this.rows.filter((r) => r.manual); }
+    get visibleRows() {
+        const main = this.rows.filter((r) => !r.manual);
+        const manual = this.manualRows;
+        if (!manual.length) return main;
+        const toggle = {
+            key: '__manual', isToggle: true,
+            label: `Campos que a ficha não cobre (${manual.length}): preencher à mão, se for preciso`,
+            icon: this.showManual ? 'utility:chevrondown' : 'utility:chevronright'
+        };
+        return this.showManual ? [...main, toggle, ...manual] : [...main, toggle];
+    }
+    toggleManual() { this.showManual = !this.showManual; }
+    get needsAck() { return !!this.warning && !this.warningAcknowledged; }
     get applyCount() { return this.rows.filter((r) => r.apply).length; }
     get flaggedCount() { return this.rows.filter((r) => r.flagged).length; }
     get confirmDisabled() { return this.working || (this.warning && !this.warningAcknowledged); }

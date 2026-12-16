@@ -150,8 +150,17 @@ describe('c-form-capture-review', () => {
         const byKey = Object.fromEntries(applies.map((i) => [i.dataset.key, i.checked]));
         expect(byKey.Depression__c).toBe(false);
         expect(byKey.Aggressive__c).toBe(true);
-        expect(byKey.Short_Term_Memory__c).toBe(false);
         const confirmBtn = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => (b.label || '').startsWith('Confirmar'));
         expect(confirmBtn.disabled).toBe(true);
+        // the reason is shown next to the disabled button
+        expect(el.shadowRoot.querySelector('.fcr-ack-hint').textContent).toContain('confirme primeiro que esta ficha pertence a este registo');
+        // fields the form does not cover are collapsed at the end
+        expect(byKey.Short_Term_Memory__c).toBeUndefined();
+        const toggle = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => (b.label || '').startsWith('Campos que a ficha não cobre (1)'));
+        expect(toggle).toBeTruthy();
+        toggle.click();
+        await flush();
+        const keysAfter = [...el.shadowRoot.querySelectorAll('lightning-input[data-key]')].map((i) => i.dataset.key);
+        expect(keysAfter).toContain('Short_Term_Memory__c');
     });
 });

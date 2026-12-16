@@ -34,3 +34,4 @@
     100% { transform: translate(var(--fcr-drift), 420px) rotate(var(--fcr-rot)); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .fcr-confetti { display: none; } }
+.fcr-manual-toggle td { background: var(--slds-g-color-neutral-base-95, #f3f3f3); }
