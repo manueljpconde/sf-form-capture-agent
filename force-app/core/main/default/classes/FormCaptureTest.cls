@@ -164,6 +164,12 @@ private class FormCaptureTest {
             System.assertEquals(1, progress.done, 'one record with a confirmed form');
             System.assert(progress.total >= 1, 'total counts the records the user can see');
             System.assertNotEquals(null, progress.objectLabel);
+            // a confirmed reading whose record no longer exists is not counted
+            Contact other = new Contact(LastName = 'Apagado');
+            insert other;
+            insert new Form_Capture__c(Target_Record_Id__c = other.Id, Target_Object__c = 'Contact', Status__c = 'Confirmed', Form_Template__c = 'T');
+            delete other;
+            System.assertEquals(1, FormCaptureController.getProgress(cid).done, 'deleted records are not counted');
 
             // second confirmation is refused
             try {

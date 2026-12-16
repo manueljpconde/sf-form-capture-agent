@@ -235,7 +235,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     celebrate(saved, before) {
         const p = this.progress || { done: 0, total: 0 };
         const label = (p.objectLabel || 'registos').toLowerCase();
-        const milestone = milestoneCrossed(before, p.done, p.total);
+        const milestone = milestoneCrossed(before === null ? Math.max(0, p.done - 1) : before, p.done, p.total);
         const remaining = Math.max(0, p.total - p.done);
         let title = 'Ficha passada para o Salesforce';
         let detail = `${saved} campo(s) gravado(s). Menos uma ficha só em papel.`;
@@ -460,7 +460,8 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     async handleConfirm() {
         const decisions = this.rows.map((r) => ({ fieldApiName: r.key, value: r.value, apply: r.apply }));
         this.startWorking('A gravar no registo…');
-        const before = this.progress ? this.progress.done : 0;
+        // unknown before (progress did not load): only this form counts, so no false milestone
+        const before = this.progress ? this.progress.done : null;
         try {
             const saved = await confirm({ captureId: this.capture.captureId, decisionsJson: JSON.stringify(decisions), warningAcknowledged: this.warningAcknowledged });
             await notifyRecordUpdateAvailable([{ recordId: this.recordId }]);
