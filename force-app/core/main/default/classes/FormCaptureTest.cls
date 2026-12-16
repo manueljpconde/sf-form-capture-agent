@@ -155,6 +155,15 @@ private class FormCaptureTest {
             System.assertNotEquals(null, cap.Review_Started_At__c);
             System.assertEquals(1, cap.Fields_Corrected__c);
             System.assertEquals(null, FormCaptureController.getLatestCapture(cid));
+            List<FormCaptureController.ConfirmedView> done = FormCaptureController.getConfirmedForms(cid);
+            System.assertEquals(1, done.size(), 'the confirmed reading is listed so the form can be reopened');
+            System.assertEquals(view.captureId, done[0].captureId);
+            System.assertEquals(1, done[0].files.size());
+            System.assertEquals(expectedSaved, done[0].fieldsSaved);
+            FormCaptureController.ProgressView progress = FormCaptureController.getProgress(cid);
+            System.assertEquals(1, progress.done, 'one record with a confirmed form');
+            System.assert(progress.total >= 1, 'total counts the records the user can see');
+            System.assertNotEquals(null, progress.objectLabel);
 
             // second confirmation is refused
             try {
@@ -298,6 +307,7 @@ private class FormCaptureTest {
             System.assert(resp.summary.contains('permissão'), resp.summary);
             System.assertEquals(null, FormCaptureController.getLatestCapture(cid));
             System.assertEquals(0, FormCaptureController.getPendingFiles(cid).size());
+            System.assertEquals(0, FormCaptureController.getProgress(cid).total, 'no progress without the permission');
             try { FormCaptureService.confirm(null, new List<FormCaptureService.Decision>(), true); System.assert(false); }
             catch (FormCaptureService.FormCaptureException e) { System.assert(e.getMessage().contains('permissão')); }
             try { FormCaptureService.discard(null); System.assert(false); }

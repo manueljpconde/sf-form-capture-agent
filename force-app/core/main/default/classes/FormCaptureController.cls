@@ -43,6 +43,78 @@ public with sharing class FormCaptureController {
         }
     }
 
+    public class ConfirmedView {
+        @AuraEnabled public Id captureId;
+        @AuraEnabled public Datetime confirmedAt;
+        @AuraEnabled public Decimal fieldsSaved;
+        @AuraEnabled public List<Map<String, String>> files = new List<Map<String, String>>();
+    }
+
+    /** The user's latest confirmed readings of this record, with the form files, so the form can be reopened. */
+    @AuraEnabled
+    public static List<ConfirmedView> getConfirmedForms(Id recordId) {
+        try {
+            List<ConfirmedView> out = new List<ConfirmedView>();
+            if (!FormCaptureService.canUse()) { return out; }
+            Set<String> docIds = new Set<String>();
+            List<Form_Capture__c> caps = [SELECT Id, Confirmed_At__c, Fields_Saved__c, Photo_Document_Ids__c FROM Form_Capture__c
+                                          WHERE Target_Record_Id__c = :recordId AND Status__c = 'Confirmed'
+                                          WITH USER_MODE ORDER BY Confirmed_At__c DESC LIMIT 3];
+            for (Form_Capture__c c : caps) {
+                if (String.isNotBlank(c.Photo_Document_Ids__c)) { docIds.addAll(c.Photo_Document_Ids__c.split(',')); }
+            }
+            Map<String, ContentVersion> byDoc = new Map<String, ContentVersion>();
+            for (ContentVersion cv : [SELECT ContentDocumentId, Title FROM ContentVersion
+                                      WHERE ContentDocumentId IN :docIds AND IsLatest = TRUE WITH USER_MODE]) {
+                byDoc.put(String.valueOf(cv.ContentDocumentId), cv);
+            }
+            for (Form_Capture__c c : caps) {
+                ConfirmedView v = new ConfirmedView();
+                v.captureId = c.Id;
+                v.confirmedAt = c.Confirmed_At__c;
+                v.fieldsSaved = c.Fields_Saved__c;
+                for (String d : String.isBlank(c.Photo_Document_Ids__c) ? new List<String>() : c.Photo_Document_Ids__c.split(',')) {
+                    ContentVersion cv = byDoc.get(d);
+                    if (cv != null) { v.files.add(new Map<String, String>{ 'documentId' => d, 'title' => cv.Title }); }
+                }
+                out.add(v);
+            }
+            return out;
+        } catch (Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+    }
+
+    public class ProgressView {
+        @AuraEnabled public Integer done = 0;
+        @AuraEnabled public Integer total = 0;
+        @AuraEnabled public String objectLabel;
+    }
+
+    /**
+     * Team progress for this object: how many records already have a confirmed form, out of the records the
+     * user can see. "done" is an aggregate over all users' confirmed readings (only a count, no record data),
+     * so the team sees its shared progress even though each proposal is private to its author.
+     */
+    @AuraEnabled
+    public static ProgressView getProgress(Id recordId) {
+        try {
+            ProgressView v = new ProgressView();
+            if (!FormCaptureService.canUse() || recordId == null) { return v; }
+            Schema.DescribeSObjectResult d = recordId.getSObjectType().getDescribe();
+            String objectName = d.getName();
+            v.objectLabel = d.getLabelPlural();
+            v.total = Database.countQuery('SELECT COUNT() FROM ' + objectName, AccessLevel.USER_MODE);
+            List<AggregateResult> ars = [SELECT COUNT_DISTINCT(Target_Record_Id__c) c FROM Form_Capture__c
+                                         WHERE Status__c = 'Confirmed' AND Target_Object__c = :objectName WITH SYSTEM_MODE];
+            AggregateResult ar = ars[0];
+            v.done = Math.min((Integer) ar.get('c'), v.total);
+            return v;
+        } catch (Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+    }
+
     @AuraEnabled
     public static List<Map<String, String>> getPendingFiles(Id recordId) {
         try {
