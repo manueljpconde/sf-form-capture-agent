@@ -1,0 +1,76 @@
+{
+  "objects": {
+    "Form_Capture__c": {
+      "label": "Form Capture",
+      "plural": "Form Captures",
+      "nameField": "Capture No.",
+      "fields": {
+        "Target_Record_Id__c": "Target Record Id",
+        "Target_Object__c": "Target Object",
+        "Form_Template__c": "Form Template",
+        "Status__c": { "label": "Status", "values": { "Proposed": "Proposed", "Confirmed": "Confirmed", "Discarded": "Discarded", "Failed": "Failed" } },
+        "Proposal_JSON__c": "Proposal (JSON)",
+        "Raw_Model_Output__c": "Model Output",
+        "Photo_Document_Ids__c": "Photo Ids",
+        "Identifier_Warning__c": "Identifier Warning",
+        "Confirmed_By__c": "Confirmed By",
+        "Confirmed_At__c": "Confirmed At",
+        "Review_Started_At__c": "Review Started At",
+        "Fields_Proposed__c": "Fields Proposed",
+        "Fields_Flagged__c": "Fields Flagged",
+        "Fields_Corrected__c": "Fields Corrected",
+        "Fields_Saved__c": "Fields Saved",
+        "Model_Used__c": "Model Used",
+        "Processing_Seconds__c": "Processing Time (s)",
+        "Photo_Owner_Transfer__c": "Photo Owner Transfer"
+      }
+    },
+    "Form_Template__mdt": {
+      "label": "Form Template",
+      "plural": "Form Templates",
+      "fields": {
+        "Object_API_Name__c": "Object API Name",
+        "Version_Label__c": "Form Version",
+        "Active__c": "Active",
+        "Identifier_Field__c": "Identifier Field",
+        "Identifier_Label_On_Form__c": "Identifier Label on Form",
+        "Secondary_Identifier_Field__c": "Secondary Identifier Field",
+        "Secondary_Identifier_Label__c": "Secondary Identifier Label",
+        "Extraction_Instructions__c": "Extraction Instructions",
+        "Prompt_Template__c": "Prompt Template",
+        "Data_Classification__c": { "label": "Data Classification", "values": { "Normal": "Normal", "Special_Category": "Special Category" } },
+        "Legal_Basis_Confirmed__c": "Legal Basis and DPIA Confirmed",
+        "Photo_Owner_Username__c": "Photo Owner (Username)"
+      }
+    },
+    "Form_Field_Map__mdt": {
+      "label": "Form Field Map",
+      "plural": "Form Field Maps",
+      "fields": {
+        "Form_Template__c": "Form Template",
+        "Item_Key__c": "Item Key",
+        "Form_Label__c": "Label on Form",
+        "Section__c": "Section",
+        "Field_API_Name__c": "Target Field",
+        "Item_Type__c": { "label": "Item Type", "values": { "Checkbox": "Checkbox", "Option": "Option", "Text": "Text", "Number": "Number", "Date": "Date", "Manual_Review": "Manual Review" } },
+        "Option_Value__c": "Option Value",
+        "Checked_Value__c": "Value if Checked",
+        "Unchecked_Value__c": "Value if Unchecked",
+        "Hint__c": "Hint",
+        "Sort_Order__c": "Sort Order",
+        "Active__c": "Active",
+        "Requires_Verification__c": "Requires Verification"
+      }
+    }
+  },
+  "permissionSets": {
+    "Form_Capture_User": "Form Capture - User",
+    "Form_Capture_Admin": "Form Capture - Audit"
+  },
+  "customPermissions": { "Form_Capture_Use": "Use Form Capture" },
+  "lwc": { "formCaptureReview": "Form Review" },
+  "promptTemplates": { "Form_Extract": "Form Extract" },
+  "reportFolders": { "Form_Capture_Reports": "Form Capture" },
+  "reports": { "Form_Capture_Monthly": "Form Captures by Month and Status" },
+  "agents": { "Form_Fill_Agent": "Fill from Paper Form" }
+}

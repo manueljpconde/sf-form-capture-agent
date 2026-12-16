@@ -26,7 +26,10 @@ Página do registo
 - Valores ilegíveis ou duvidosos ficam **vazios e assinalados**, nunca inferidos.
 - Só são propostos campos que o utilizador pode editar (FLS). As picklists só aceitam valores ativos; os outros ficam assinalados como "fora da lista".
 - Aviso de registo errado quando o identificador lido na ficha (n.º de processo, nome…) não corresponde ao registo.
-- Toda a leitura e gravação corre com as permissões e a partilha do utilizador (`USER_MODE`).
+- Toda a leitura e a gravação no registo de destino correm com as permissões e a partilha do utilizador (`USER_MODE`).
+- Só quem tem a custom permission **Form Capture – Use** (incluída no permission set *Form Capture – User*) vê o componente e usa o agente; o motor verifica-a antes de ler ou gravar.
+- As propostas (`Form_Capture__c`) e o registo de auditoria são **só de leitura** para os utilizadores: o sistema grava-os depois das verificações de segurança. Só quem criou a proposta a pode confirmar ou descartar.
+- Opcional: na confirmação, as fotos podem passar para um dono designado (`Photo_Owner_Username__c`), para que quem as carregou não mantenha acesso se sair da equipa.
 - Fichas de **categoria especial** (ex.: saúde) não são processadas sem a confirmação da base jurídica e do DPIA (`Legal_Basis_Confirmed__c`).
 
 ## Requisitos
@@ -56,6 +59,20 @@ Página do registo
 ### Criar uma versão do Unlocked Package (para quem mantém o projeto)
 É preciso uma org Dev Hub. O pacote **não tem namespace**, por isso as ações do agente apontam para `apex://ProposeFromFormAction`. Só `force-app/core` entra no pacote; o agente e os exemplos instalam-se a partir da fonte.
 
+### Versão com prefixo e etiquetas próprias
+Algumas orgs exigem um prefixo em todos os componentes do projeto (por ex. `acme_Form_Capture__c`) ou etiquetas noutra língua. O script `scripts/build-variant.py` gera essa versão a partir da fonte, sem alterar o repositório:
+
+```
+python3 scripts/build-variant.py --prefix acme_ --labels variants/example/labels.json \
+    --config config/examples/contact-intake --out ../build/acme
+```
+
+- Recebem o prefixo os objetos, campos, tipos de Custom Metadata, classes Apex, o componente LWC, a custom permission, os permission sets, o Prompt Template, o agente e o relatório.
+- Na configuração da ficha (`--config`, pode repetir-se), só mudam os nomes dos campos dos registos de Custom Metadata. Os valores, como os campos do objeto de destino, ficam iguais.
+- As etiquetas vêm do ficheiro JSON. Copie `variants/example/labels.json` e traduza-o.
+- O script falha se uma etiqueta de campo tiver mais de 40 caracteres ou se ficar algum nome sem prefixo.
+- Gere a versão de novo sempre que o motor mudar, e instale-a a partir da pasta de saída.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -64,15 +81,23 @@ Página do registo
 | `force-app/agent` | Agente Agent Script `Form_Fill_Agent` (instalado a partir da fonte em cada org) |
 | `config/examples/contact-intake` | Exemplo genérico: ficha de inscrição em papel para o objeto Contacto (todos os tipos de item) |
 | `config/settings` | Configuração que liga o Einstein Generative AI (opcional) |
-| `scripts` | Instalação e ativação |
+| `variants/example` | Exemplo de etiquetas para gerar uma versão com prefixo (ver abaixo) |
+| `scripts` | Instalação, ativação e geração de versões com prefixo |
 | `docs` | Configuração, proteção de dados e teste de leitura |
 
 ## Permission sets
-- **Form Capture – User**: quem preenche registos a partir de fichas (agente + ecrã de revisão). O acesso ao objeto de destino vem das permissões próprias do utilizador.
-- **Form Capture – Admin**: vê todas as propostas e a resposta bruta do modelo, para auditoria.
+- **Form Capture – User**: quem preenche registos a partir de fichas (agente + ecrã de revisão, custom permission *Form Capture – Use*). O acesso ao objeto de destino vem das permissões próprias do utilizador. De preferência, inclua-o no grupo de permissões (PSG) da equipa.
+- **Form Capture – Admin**: só leitura de todas as propostas e da resposta bruta do modelo, para auditoria. Atribuir só a administradores nomeados.
+
+Na página de registo, defina no componente **Revisão de Ficha** a regra de visibilidade `{!$Permission.CustomPermission.Form_Capture_Use} = true` (já incluída nas páginas de exemplo).
 
 ## Medição
 `Form_Capture__c` guarda, por ficha: campos propostos, assinalados, corrigidos e gravados, tempo de processamento, início da revisão, e quem confirmou e quando. Com isto pode medir o tempo por ficha, as fichas que entram no Salesforce por mês e a taxa de correção por campo.
+
+## Testes e CI
+- **Apex** (`FormCaptureTest`): os testes criam um utilizador próprio, com o permission set *Form Capture – User*, e correm como esse utilizador. O resultado não depende das permissões de quem faz a instalação. Os campos que a segurança da org não deixa editar não devem ser propostos, e os testes verificam isso.
+- **LWC**: lint (`npm run lint`) e testes Jest (`npm test`) do componente **Revisão de Ficha**.
+- **GitHub Actions**: cada pull request corre o lint e os testes LWC. Os testes Apex também correm quando o repositório tem o segredo `SF_AUTH_URL`, que dá acesso a uma org de integração com Agentforce e Einstein Generative AI ativos. Sem esse segredo, esse passo não corre.
 
 ## Licença
 Apache-2.0, ver [LICENSE](LICENSE). Fornecido "tal como está", sem garantias.

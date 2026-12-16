@@ -14,6 +14,7 @@ public with sharing class FormSchemaBuilder {
         Result res = new Result();
         Map<String, Schema.SObjectField> fields = describeFields(tmpl.Object_API_Name__c);
         List<Object> items = new List<Object>();
+        Set<String> sentKeys = new Set<String>();   // one item on the form can feed several fields: send it to the model once
         for (Form_Field_Map__mdt m : maps) {
             if (String.isNotBlank(m.Field_API_Name__c)) {
                 Schema.SObjectField f = fields.get(m.Field_API_Name__c.toLowerCase());
@@ -23,9 +24,10 @@ public with sharing class FormSchemaBuilder {
                 }
             }
             res.usableMaps.add(m);
-            if (m.Item_Type__c == 'Manual_Review') {
+            if (m.Item_Type__c == 'Manual_Review' || sentKeys.contains(m.Item_Key__c)) {
                 continue;
             }
+            sentKeys.add(m.Item_Key__c);
             Map<String, Object> item = new Map<String, Object>{
                 'key' => m.Item_Key__c,
                 'label_on_form' => m.Form_Label__c + (String.isNotBlank(m.Section__c) ? ' (secção: ' + m.Section__c + ')' : ''),

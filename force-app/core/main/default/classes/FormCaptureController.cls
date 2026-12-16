@@ -14,6 +14,7 @@ public with sharing class FormCaptureController {
     @AuraEnabled
     public static CaptureView getLatestCapture(Id recordId) {
         try {
+            if (!FormCaptureService.canUse()) { return null; }
             List<Form_Capture__c> caps = [SELECT Id, Status__c, Identifier_Warning__c, Proposal_JSON__c, Photo_Document_Ids__c, CreatedDate
                                           FROM Form_Capture__c
                                           WHERE Target_Record_Id__c = :recordId AND Status__c = 'Proposed' AND OwnerId = :UserInfo.getUserId()
@@ -42,6 +43,7 @@ public with sharing class FormCaptureController {
     @AuraEnabled
     public static List<Map<String, String>> getPendingFiles(Id recordId) {
         try {
+            if (!FormCaptureService.canUse()) { return new List<Map<String, String>>(); }
             List<Id> ids = FormCaptureService.findUnprocessedFiles(recordId);
             List<Map<String, String>> out = new List<Map<String, String>>();
             for (ContentVersion cv : [SELECT Id, ContentDocumentId, Title, FileType FROM ContentVersion
@@ -66,11 +68,7 @@ public with sharing class FormCaptureController {
     @AuraEnabled
     public static void markReviewStarted(Id captureId) {
         try {
-            Form_Capture__c c = [SELECT Id, Review_Started_At__c FROM Form_Capture__c WHERE Id = :captureId WITH USER_MODE];
-            if (c.Review_Started_At__c == null) {
-                c.Review_Started_At__c = System.now();
-                update as user c;
-            }
+            FormCaptureService.markReviewStarted(captureId);
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());
         }

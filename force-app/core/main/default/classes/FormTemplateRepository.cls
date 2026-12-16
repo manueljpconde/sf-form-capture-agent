@@ -13,7 +13,7 @@ public with sharing class FormTemplateRepository {
             SELECT DeveloperName, MasterLabel, Object_API_Name__c, Version_Label__c, Active__c,
                    Identifier_Field__c, Identifier_Label_On_Form__c, Secondary_Identifier_Field__c,
                    Secondary_Identifier_Label__c, Extraction_Instructions__c, Prompt_Template__c,
-                   Data_Classification__c, Legal_Basis_Confirmed__c
+                   Data_Classification__c, Legal_Basis_Confirmed__c, Photo_Owner_Username__c
             FROM Form_Template__mdt
             WHERE Object_API_Name__c = :objectApiName AND Active__c = TRUE
             ORDER BY DeveloperName
