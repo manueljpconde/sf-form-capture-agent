@@ -15,6 +15,8 @@ variables:
         description: "Id da última proposta criada nesta conversa"
     proposal_summary: mutable string = ""
         description: "Resumo da última proposta"
+    proposal_ready: mutable boolean = False
+        description: "Verdadeiro depois de criada a proposta nesta conversa (impede uma segunda chamada da ação)"
 
 start_agent entry:
     description: "Ponto de entrada: encaminha pedidos de preenchimento a partir de fichas em papel"
@@ -47,19 +49,31 @@ topic fill_from_form:
                     is_displayable: False
                 hasWarning: boolean
                     description: "Verdadeiro se o identificador lido na ficha não corresponde ao registo"
+                proposalCreated: boolean
+                    description: "Verdadeiro se a proposta foi criada; falso se a leitura falhou"
             target: "apex://ProposeFromFormAction"
 
     reasoning:
-        instructions: |
-            Usa o Id do registo que o utilizador tem aberto na página (contexto da página). Se não houver nenhum registo aberto, pede ao utilizador que abra o registo e volte a pedir; nunca procures registos.
-            Chama a ação de proposta uma única vez por pedido.
-            Depois da ação, responde UMA vez com o resumo devolvido (output summary), tal como está, sem acrescentar valores de campos e sem o repetir.
-            Se houver aviso de identificador, destaca-o e pede ao utilizador que confirme que a ficha pertence a este registo.
-            Termina sempre a lembrar que a revisão e a confirmação são feitas no componente "Revisão de Ficha" da página e que nada foi gravado.
-            Se o resumo indicar que não há fotos, explica como carregá-las no componente "Revisão de Ficha".
+        instructions: ->
+            if @variables.proposal_ready == True:
+                | A proposta desta conversa já foi criada. Não voltes a ler a ficha.
+                | Resumo da proposta: {!@variables.proposal_summary}
+                | Responde UMA vez com este resumo, tal como está, se ainda não o mostraste ao utilizador.
+                | Se o utilizador quiser ler outra ficha ou fotos novas, explica que pode carregá-las e usar o botão "Ler ficha" no componente "Revisão de Ficha", ou iniciar uma nova conversa.
+            | Usa o Id do registo que o utilizador tem aberto na página (contexto da página). Se não houver nenhum registo aberto, pede ao utilizador que abra o registo e volte a pedir; nunca procures registos.
+            | Chama a ação de proposta uma única vez por pedido.
+            | Depois da ação, responde UMA vez com o resumo devolvido (output summary), tal como está, sem acrescentar valores de campos e sem o repetir.
+            | Se houver aviso de identificador, destaca-o e pede ao utilizador que confirme que a ficha pertence a este registo.
+            | Termina sempre a lembrar que a revisão e a confirmação são feitas no componente "Revisão de Ficha" da página e que nada foi gravado.
+            | Se o resumo indicar que não há fotos, explica como carregá-las no componente "Revisão de Ficha".
         actions:
+            # Deterministic guard: once a proposal exists in this conversation, the action is hidden from the model,
+            # so it cannot be called twice for one request (each call costs an action execution). If the reading
+            # fails (proposalCreated = False), the action stays available so the user can retry after fixing the cause.
             propose: @actions.propose_from_form
+                available when @variables.proposal_ready == False
                 with recordId = ...
                 with contentDocumentIds = ...
                 set @variables.capture_id = @outputs.captureId
                 set @variables.proposal_summary = @outputs.summary
+                set @variables.proposal_ready = @outputs.proposalCreated

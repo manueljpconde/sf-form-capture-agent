@@ -5,7 +5,7 @@ próprias (ex.: noutra língua, ou bilingues), para orgs com regras de nomenclat
 
 O repositório open source fica genérico; a versão é gerada de novo sempre que o motor muda.
 
-Uso:
+Uso (acrescente --without-agent para uma org sem Agentforce, em que a leitura se faz pelo componente):
   python3 scripts/build-variant.py --prefix acme_ --labels variants/example/labels.json \
       --config config/examples/contact-intake --out ../build/acme
 
@@ -23,6 +23,8 @@ p.add_argument('--prefix', required=True)
 p.add_argument('--labels', required=True)
 p.add_argument('--config', action='append', default=[])
 p.add_argument('--out', required=True)
+p.add_argument('--without-agent', action='store_true',
+               help='deixa o agente de fora e retira o acesso ao agente dos permission sets (orgs sem Agentforce: a leitura faz-se pelo componente)')
 a = p.parse_args()
 P = a.prefix
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -98,6 +100,13 @@ def copy_tree(src_root, dst_root, is_config=False):
 if os.path.exists(OUT):
     shutil.rmtree(OUT)
 copy_tree(os.path.join(ROOT, 'force-app'), os.path.join(OUT, 'force-app'))
+if a.without_agent:
+    shutil.rmtree(os.path.join(OUT, 'force-app', 'agent'), ignore_errors=True)
+    psdir = os.path.join(OUT, 'force-app/core/main/default/permissionsets')
+    for f in os.listdir(psdir):
+        fp = os.path.join(psdir, f)
+        t = open(fp, encoding='utf-8').read()
+        open(fp, 'w', encoding='utf-8').write(re.sub(r'\s*<agentAccesses>.*?</agentAccesses>', '', t, flags=re.S))
 for extra in ['.forceignore', 'LICENSE']:
     if os.path.exists(os.path.join(ROOT, extra)):
         shutil.copy(os.path.join(ROOT, extra), os.path.join(OUT, extra))
@@ -150,7 +159,7 @@ for name, lab in labels.get('reports', {}).items():
         for f in fs:
             if f == P + name + '.report-meta.xml':
                 set_tag(os.path.join(d, f), 'name', lab)
-for name, lab in labels.get('agents', {}).items():
+for name, lab in ({} if a.without_agent else labels.get('agents', {})).items():
     ap = os.path.join(OUT, 'force-app/agent/main/default/aiAuthoringBundles', P + name, P + name + '.agent')
     s = open(ap, encoding='utf-8').read()
     s = re.sub(r'agent_label: ".*?"', f'agent_label: "{lab}"', s, count=1)

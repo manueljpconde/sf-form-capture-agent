@@ -2,6 +2,7 @@ import { createElement } from 'lwc';
 import FormCaptureReview from 'c/formCaptureReview';
 import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCapture';
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
+import saveFormFile from '@salesforce/apex/FormCaptureController.saveFormFile';
 
 jest.mock('@salesforce/apex/FormCaptureController.getLatestCapture', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.getPendingFiles', () => ({ default: jest.fn() }), { virtual: true });
@@ -9,6 +10,7 @@ jest.mock('@salesforce/apex/FormCaptureController.runProposal', () => ({ default
 jest.mock('@salesforce/apex/FormCaptureController.markReviewStarted', () => ({ default: jest.fn(() => Promise.resolve()) }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.confirm', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.discard', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/FormCaptureController.saveFormFile', () => ({ default: jest.fn(() => Promise.resolve('069000000000009')) }), { virtual: true });
 
 // waits for pending promises and re-render (Jest only; the rule targets component code)
 // eslint-disable-next-line @lwc/lwc/no-async-operation
@@ -42,7 +44,33 @@ describe('c-form-capture-review', () => {
         el.recordId = 'a0c000000000001';
         document.body.appendChild(el);
         await flush(); await flush();
-        expect(el.shadowRoot.querySelector('lightning-file-upload')).not.toBeNull();
+        const input = [...el.shadowRoot.querySelectorAll('lightning-input')].find((i) => i.type === 'file');
+        expect(input).not.toBeNull();
+        expect(input.accept).toContain('image/*');
+        expect(input.accept).toContain('.pdf');
+    });
+
+    it('fotos viram páginas por ordem de captura; PDFs são anexados tal como estão', async () => {
+        getLatestCapture.mockResolvedValue(null);
+        getPendingFiles.mockResolvedValue([]);
+        const el = createElement('c-form-capture-review', { is: FormCaptureReview });
+        el.recordId = 'a0c000000000001';
+        document.body.appendChild(el);
+        await flush(); await flush();
+        const p2 = new File(['b'], 'IMG_0002.jpg', { type: 'image/jpeg', lastModified: 2000 });
+        const p1 = new File(['a'], 'IMG_0001.jpg', { type: 'image/jpeg', lastModified: 1000 });
+        const pdf = new File(['%PDF-1.4'], 'ficha.pdf', { type: 'application/pdf' });
+        const input = [...el.shadowRoot.querySelectorAll('lightning-input')].find((i) => i.type === 'file');
+        input.dispatchEvent(new CustomEvent('change', { detail: { files: [p2, pdf, p1] } }));
+        // eslint-disable-next-line no-await-in-loop
+        for (let i = 0; i < 6; i++) await flush();
+        const labels = [...el.shadowRoot.querySelectorAll('.page .slds-truncate')].map((n) => n.textContent);
+        expect(labels).toEqual(['IMG_0001.jpg', 'IMG_0002.jpg']);
+        expect(saveFormFile).toHaveBeenCalledTimes(1);
+        expect(saveFormFile.mock.calls[0][0].fileName).toBe('ficha.pdf');
+        expect(saveFormFile.mock.calls[0][0].base64Data.startsWith('JVBERi0')).toBe(true);
+        const build = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Juntar páginas e ler ficha');
+        expect(build).toBeTruthy();
     });
 
     it('não aplica por omissão valores que substituem dados existentes nem campos assinalados', async () => {

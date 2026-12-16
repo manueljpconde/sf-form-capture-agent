@@ -2,6 +2,9 @@
  * Backend of the "Revisão de Ficha" LWC.
  */
 public with sharing class FormCaptureController {
+    /** Every PDF starts with "%PDF-", which is "JVBERi0" in base64. */
+    @TestVisible private static final String PDF_BASE64_PREFIX = 'JVBERi0';
+
     public class CaptureView {
         @AuraEnabled public Id captureId;
         @AuraEnabled public String status;
@@ -51,6 +54,23 @@ public with sharing class FormCaptureController {
                 out.add(new Map<String, String>{ 'versionId' => cv.Id, 'documentId' => cv.ContentDocumentId, 'title' => cv.Title, 'fileType' => cv.FileType });
             }
             return out;
+        } catch (Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+    }
+
+    /** Saves a PDF built in the browser (form photos joined into one PDF) and links it to the record. */
+    @AuraEnabled
+    public static Id saveFormFile(Id recordId, String fileName, String base64Data) {
+        try {
+            if (String.isBlank(base64Data)) { throw new FormCaptureService.FormCaptureException('O ficheiro está vazio.'); }
+            if (!base64Data.startsWith(PDF_BASE64_PREFIX)) {
+                throw new FormCaptureService.FormCaptureException('Só é possível anexar ficheiros PDF por esta via.');
+            }
+            if (base64Data.length() / 4 * 3 > FormCaptureService.MAX_ATTACH_BYTES) {
+                throw new FormCaptureService.FormCaptureException('O ficheiro é demasiado grande para este envio (máximo 2,7 MB).');
+            }
+            return FormCaptureService.attachFormFile(recordId, fileName, EncodingUtil.base64Decode(base64Data));
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());
         }

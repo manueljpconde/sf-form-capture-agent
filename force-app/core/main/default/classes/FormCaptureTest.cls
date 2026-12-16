@@ -224,6 +224,7 @@ private class FormCaptureTest {
             ProposeFromFormAction.Response resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
             System.assertEquals(null, resp.captureId);
             System.assert(resp.summary.contains('categoria especial'), resp.summary);
+            System.assertEquals(false, resp.proposalCreated, 'a failed reading keeps the agent action available');
 
             // no files
             setupConfig('Normal', false);
@@ -301,6 +302,56 @@ private class FormCaptureTest {
             catch (FormCaptureService.FormCaptureException e) { System.assert(e.getMessage().contains('permissão')); }
             try { FormCaptureService.discard(null); System.assert(false); }
             catch (FormCaptureService.FormCaptureException e) { System.assert(e.getMessage().contains('permissão')); }
+        }
+    }
+
+    @IsTest
+    static void repeatedRequestReturnsTheSameProposal() {
+        System.runAs(runner()) {
+            setupConfig('Normal', false);
+            MockGateway mock = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+            FormCaptureService.gateway = mock;
+            Id cid = contact().Id;
+            ProposeFromFormAction.Request req = new ProposeFromFormAction.Request();
+            req.recordId = cid;
+            ProposeFromFormAction.Response first = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+            // the agent calls the action again for the same request
+            ProposeFromFormAction.Response second = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+            System.assertNotEquals(null, first.captureId, first.summary);
+            System.assertEquals(first.captureId, second.captureId, 'the repeat returns the proposal just created');
+            System.assertEquals(true, first.proposalCreated);
+            System.assertEquals(true, second.proposalCreated);
+            System.assertEquals(first.summary, second.summary);
+            System.assertEquals(1, mock.calls, 'the photos are read only once');
+            System.assertEquals(1, [SELECT COUNT() FROM Form_Capture__c WHERE Target_Record_Id__c = :cid], 'no second audit record');
+            // explicitly naming photos that are not in the recent proposal is a new reading
+            System.assertEquals(null, FormCaptureService.findRecentProposal(cid, new List<Id>{ UserInfo.getUserId() }, 0));
+        }
+    }
+
+    @IsTest
+    static void attachesThePdfBuiltFromPhotos() {
+        System.runAs(runner()) {
+            setupConfig('Normal', false);
+            Id cid = contact().Id;
+            String pdf = EncodingUtil.base64Encode(Blob.valueOf('%PDF-1.4\n%test\n%%EOF'));
+            Id docId = FormCaptureController.saveFormFile(cid, 'Ficha: 16/12', pdf);
+            ContentDocumentLink link = [SELECT ShareType, Visibility FROM ContentDocumentLink WHERE LinkedEntityId = :cid AND ContentDocumentId = :docId];
+            System.assertEquals('I', link.ShareType, 'access inherited from the record');
+            System.assertEquals('InternalUsers', link.Visibility, 'never visible to site users');
+            ContentVersion cv = [SELECT PathOnClient FROM ContentVersion WHERE ContentDocumentId = :docId];
+            System.assertEquals('Ficha_ 16_12.pdf', cv.PathOnClient, 'unsafe characters replaced, .pdf added');
+            System.assert(FormCaptureService.findUnprocessedFiles(cid).contains(docId), 'the new PDF is read next');
+
+            Integer before = [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :cid];
+            for (String bad : new List<String>{ EncodingUtil.base64Encode(Blob.valueOf('not a pdf')), '' }) {
+                try { FormCaptureController.saveFormFile(cid, 'x.pdf', bad); System.assert(false, 'should refuse'); }
+                catch (AuraHandledException e) { System.assert(true); }
+            }
+            FormCaptureService.permissionOverride = false;
+            try { FormCaptureController.saveFormFile(cid, 'x.pdf', pdf); System.assert(false, 'should refuse without permission'); }
+            catch (AuraHandledException e) { System.assert(true); }
+            System.assertEquals(before, [SELECT COUNT() FROM ContentDocumentLink WHERE LinkedEntityId = :cid], 'nothing attached when refused');
         }
     }
 

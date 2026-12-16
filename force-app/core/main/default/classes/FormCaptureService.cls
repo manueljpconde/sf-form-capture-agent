@@ -32,6 +32,15 @@ public with sharing class FormCaptureService {
     }
 
     public static ProposeResult propose(Id recordId, List<Id> documentIds) {
+        return propose(recordId, documentIds, false);
+    }
+
+    /** Entry point for the agent: a repeated call for the same request returns the proposal just created. */
+    public static ProposeResult proposeOnce(Id recordId, List<Id> documentIds) {
+        return propose(recordId, documentIds, true);
+    }
+
+    private static ProposeResult propose(Id recordId, List<Id> documentIds, Boolean reuseRecent) {
         assertCanUse();
         if (recordId == null) {
             throw new FormCaptureException('Falta o registo de destino.');
@@ -51,6 +60,17 @@ public with sharing class FormCaptureService {
         List<Form_Field_Map__mdt> maps = FormTemplateRepository.findMaps(tmpl.DeveloperName);
         FormSchemaBuilder.Result schema = FormSchemaBuilder.build(tmpl, maps);
         SObject record = loadRecord(recordId, tmpl, schema.usableMaps);   // also enforces record access
+
+        // The agent may call the action more than once for a single request. A repeat by the same user, on the
+        // same record and photos, within a short window returns the proposal just created: no second reading
+        // (model cost), no new audit record, and the user does not get a confusing "no photos" answer.
+        // A reading started from the review component always reads again (the user asked for it).
+        if (reuseRecent) {
+            ProposeResult repeat = findRecentProposal(recordId, documentIds, schema.skippedNoAccess.size());
+            if (repeat != null) {
+                return repeat;
+            }
+        }
 
         List<Id> docs = (documentIds == null || documentIds.isEmpty()) ? findUnprocessedFiles(recordId) : documentIds;
         if (docs.isEmpty()) {
@@ -95,6 +115,68 @@ public with sharing class FormCaptureService {
         res.proposal = proposal;
         res.hasWarning = proposal.identifierWarning != null;
         res.summary = buildSummary(proposal, schema.skippedNoAccess.size());
+        return res;
+    }
+
+    /** Largest file the review component sends through Apex (base64 + blob must fit the 6 MB heap). */
+    public static final Integer MAX_ATTACH_BYTES = 2700000;
+
+    /**
+     * Attaches a PDF built by the review component (form photos joined into one PDF, or a small scanned PDF)
+     * to the record, with the same rules as a normal upload: internal users only, access inherited from the record.
+     * Runs with the user's permissions; the user must be allowed to edit the record. The caller checks that the
+     * content is a PDF (see FormCaptureController.saveFormFile).
+     */
+    public static Id attachFormFile(Id recordId, String fileName, Blob data) {
+        assertCanUse();
+        if (recordId == null || data == null || data.size() == 0) {
+            throw new FormCaptureException('Falta o registo ou o ficheiro.');
+        }
+        if (data.size() > MAX_ATTACH_BYTES) {
+            throw new FormCaptureException('O ficheiro é demasiado grande para este envio (máximo 2,7 MB).');
+        }
+        List<UserRecordAccess> acc = [SELECT RecordId, HasEditAccess FROM UserRecordAccess
+                                      WHERE UserId = :UserInfo.getUserId() AND RecordId = :recordId];
+        if (acc.isEmpty() || !acc[0].HasEditAccess) {
+            throw new FormCaptureException('Não tem permissão para editar este registo.');
+        }
+        String name = String.isBlank(fileName) ? 'Ficha' : fileName.replaceAll('[\\\\/:*?"<>|]', '_').left(200);
+        if (!name.toLowerCase().endsWith('.pdf')) { name += '.pdf'; }
+        ContentVersion cv = new ContentVersion(Title = name.removeEndIgnoreCase('.pdf'), PathOnClient = name, VersionData = data);
+        Database.insert(cv, AccessLevel.USER_MODE);
+        Id docId = [SELECT ContentDocumentId FROM ContentVersion WHERE Id = :cv.Id WITH USER_MODE].ContentDocumentId;
+        Database.insert(new ContentDocumentLink(ContentDocumentId = docId, LinkedEntityId = recordId, ShareType = 'I', Visibility = 'InternalUsers'),
+                        AccessLevel.USER_MODE);
+        return docId;
+    }
+
+    public static final Integer REPEAT_WINDOW_SECONDS = 120;
+
+    @TestVisible
+    private static ProposeResult findRecentProposal(Id recordId, List<Id> documentIds, Integer skipped) {
+        Datetime since = Datetime.now().addSeconds(-REPEAT_WINDOW_SECONDS);
+        List<Form_Capture__c> recent = [SELECT Id, Proposal_JSON__c, Photo_Document_Ids__c, Identifier_Warning__c FROM Form_Capture__c
+                                        WHERE Target_Record_Id__c = :recordId AND Status__c = 'Proposed' AND OwnerId = :UserInfo.getUserId()
+                                        AND CreatedDate >= :since WITH USER_MODE ORDER BY CreatedDate DESC LIMIT 1];
+        if (recent.isEmpty()) {
+            return null;
+        }
+        Form_Capture__c cap = recent[0];
+        if (documentIds != null && !documentIds.isEmpty()) {
+            Set<String> covered = new Set<String>(String.isBlank(cap.Photo_Document_Ids__c) ? new List<String>() : cap.Photo_Document_Ids__c.split(','));
+            for (Id d : documentIds) {
+                if (!covered.contains(String.valueOf(d))) { return null; }   // other photos: a genuinely new reading
+            }
+        }
+        ProposeResult res = new ProposeResult();
+        res.captureId = cap.Id;
+        res.hasWarning = cap.Identifier_Warning__c != null;
+        try {
+            res.proposal = (FormProposalBuilder.Proposal) JSON.deserialize(cap.Proposal_JSON__c, FormProposalBuilder.Proposal.class);
+            res.summary = buildSummary(res.proposal, skipped);
+        } catch (Exception e) {
+            res.summary = 'A proposta desta ficha já foi criada há instantes. Reveja e confirme no componente "Revisão de Ficha" desta página. Nada foi gravado.';
+        }
         return res;
     }
 
