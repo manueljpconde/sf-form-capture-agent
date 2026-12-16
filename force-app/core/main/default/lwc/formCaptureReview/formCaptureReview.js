@@ -207,7 +207,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         const label = (this.progress.objectLabel || 'registos').toLowerCase();
         return `${this.progress.done} de ${this.progress.total} ${label} com ficha gravada (${this.progressPercent}%)`;
     }
-    get celebrationClass() { return this.celebration && this.celebration.big ? 'celebration celebration-big slds-m-bottom_small' : 'celebration slds-m-bottom_small'; }
+    get celebrationClass() { return this.celebration && this.celebration.big ? 'fcr-celebration fcr-celebration-big slds-m-bottom_small' : 'fcr-celebration slds-m-bottom_small'; }
     dismissCelebration() { this.celebration = undefined; }
 
     /** Message + confetti after a confirmation that saved at least one field; bigger on milestones. */
@@ -229,7 +229,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         }
         this.celebration = { title, detail, big: !!milestone };
         // after the banner renders, burst over the card
-        Promise.resolve().then(() => launchConfetti(this.template.querySelector('canvas.confetti'), { big: !!milestone }));
+        Promise.resolve().then(() => launchConfetti(this.template.querySelector('canvas.fcr-confetti'), { big: !!milestone }));
     }
     get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
     get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }
