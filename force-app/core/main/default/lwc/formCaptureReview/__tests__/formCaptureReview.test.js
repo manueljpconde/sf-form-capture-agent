@@ -3,9 +3,11 @@ import FormCaptureReview from 'c/formCaptureReview';
 import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCapture';
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
 import saveFormFile from '@salesforce/apex/FormCaptureController.saveFormFile';
+import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
 
 jest.mock('@salesforce/apex/FormCaptureController.getLatestCapture', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.getPendingFiles', () => ({ default: jest.fn() }), { virtual: true });
+jest.mock('@salesforce/apex/FormCaptureController.getConfirmedForms', () => ({ default: jest.fn(() => Promise.resolve([])) }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.runProposal', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.markReviewStarted', () => ({ default: jest.fn(() => Promise.resolve()) }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.confirm', () => ({ default: jest.fn() }), { virtual: true });
@@ -71,6 +73,21 @@ describe('c-form-capture-review', () => {
         expect(saveFormFile.mock.calls[0][0].base64Data.startsWith('JVBERi0')).toBe(true);
         const build = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Juntar páginas e ler ficha');
         expect(build).toBeTruthy();
+    });
+
+    it('depois de gravar mostra a ficha gravada e o link para a abrir', async () => {
+        getLatestCapture.mockResolvedValue(null);
+        getPendingFiles.mockResolvedValue([]);
+        getConfirmedForms.mockResolvedValueOnce([{ captureId: 'a0m000000000002', confirmedAt: '2026-12-16T14:16:18.000Z', fieldsSaved: 12, files: [{ documentId: '069000000000001', title: 'Ficha 2026-12-16 (7 páginas)' }] }]);
+        const el = createElement('c-form-capture-review', { is: FormCaptureReview });
+        el.recordId = 'a0c000000000001';
+        document.body.appendChild(el);
+        await flush(); await flush();
+        const row = el.shadowRoot.querySelector('.confirmed-row');
+        expect(row).not.toBeNull();
+        expect(row.textContent).toContain('12 campo(s) gravado(s)');
+        const open = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Abrir Ficha 2026-12-16 (7 páginas)');
+        expect(open).toBeTruthy();
     });
 
     it('não aplica por omissão valores que substituem dados existentes nem campos assinalados', async () => {

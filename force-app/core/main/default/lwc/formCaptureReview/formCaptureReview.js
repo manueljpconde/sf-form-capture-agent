@@ -4,6 +4,7 @@ import { NavigationMixin } from 'lightning/navigation';
 import { notifyRecordUpdateAvailable } from 'lightning/uiRecordApi';
 import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCapture';
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
+import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
 import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
 import markReviewStarted from '@salesforce/apex/FormCaptureController.markReviewStarted';
 import confirm from '@salesforce/apex/FormCaptureController.confirm';
@@ -45,6 +46,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     @track rows = [];
     @track pendingFiles = [];
     @track pages = [];
+    @track confirmed = [];
     showLargeUpload = false;
     workingMessage = '';
     capture;
@@ -66,12 +68,19 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         this.loading = true;
         this.error = undefined;
         try {
-            const [cap, files] = await Promise.all([
+            const [cap, files, done] = await Promise.all([
                 getLatestCapture({ recordId: this.recordId }),
-                getPendingFiles({ recordId: this.recordId })
+                getPendingFiles({ recordId: this.recordId }),
+                getConfirmedForms({ recordId: this.recordId })
             ]);
             this.capture = cap;
             this.pendingFiles = files || [];
+            this.confirmed = (done || []).map((c) => ({
+                ...c,
+                when: c.confirmedAt ? new Date(c.confirmedAt).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '',
+                summary: `${c.fieldsSaved || 0} campo(s) gravado(s)`,
+                files: (c.files || []).map((f) => ({ ...f, label: `Abrir ${f.title}` }))
+            }));
             this.photoIndex = 0;
             this.warningAcknowledged = false;
             this.rows = cap ? this.buildRows(cap.proposal.fields) : [];
@@ -152,6 +161,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     get confirmDisabled() { return this.working || (this.warning && !this.warningAcknowledged); }
     get confirmLabel() { return `Confirmar e gravar (${this.applyCount})`; }
     get hasPages() { return this.pages.length > 0; }
+    get hasConfirmed() { return this.confirmed.length > 0; }
     get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
     get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }
 
@@ -165,6 +175,15 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
             type: 'standard__namedPage',
             attributes: { pageName: 'filePreview' },
             state: { selectedRecordId: this.currentPhoto.documentId, recordIds: this.photos.map((p) => p.documentId).join(',') }
+        });
+    }
+
+    openFile(event) {
+        const id = event.currentTarget.dataset.id;
+        this[NavigationMixin.Navigate]({
+            type: 'standard__namedPage',
+            attributes: { pageName: 'filePreview' },
+            state: { selectedRecordId: id }
         });
     }
 
@@ -269,7 +288,10 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
                 throw new Error('As fotos são demasiado grandes. Tire fotos com menos resolução ou leia a ficha em duas partes.');
             }
             const n = this.pages.length;
-            const fileName = `Ficha ${new Date().toISOString().slice(0, 10)} (${n} página${n === 1 ? '' : 's'}).pdf`;
+            const now = new Date();
+            const pad = (v) => String(v).padStart(2, '0');
+            const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}h${pad(now.getMinutes())}`;
+            const fileName = `Ficha ${stamp} (${n} página${n === 1 ? '' : 's'}).pdf`;
             this.workingMessage = 'A anexar o PDF da ficha…';
             await saveFormFile({ recordId: this.recordId, fileName, base64Data: toBase64(pdf) });
             this.pages = [];

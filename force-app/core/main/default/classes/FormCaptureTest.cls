@@ -155,6 +155,11 @@ private class FormCaptureTest {
             System.assertNotEquals(null, cap.Review_Started_At__c);
             System.assertEquals(1, cap.Fields_Corrected__c);
             System.assertEquals(null, FormCaptureController.getLatestCapture(cid));
+            List<FormCaptureController.ConfirmedView> done = FormCaptureController.getConfirmedForms(cid);
+            System.assertEquals(1, done.size(), 'the confirmed reading is listed so the form can be reopened');
+            System.assertEquals(view.captureId, done[0].captureId);
+            System.assertEquals(1, done[0].files.size());
+            System.assertEquals(expectedSaved, done[0].fieldsSaved);
 
             // second confirmation is refused
             try {

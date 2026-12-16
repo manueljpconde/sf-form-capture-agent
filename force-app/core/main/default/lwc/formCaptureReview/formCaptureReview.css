@@ -13,3 +13,5 @@
 .page { display: flex; align-items: center; gap: .75rem; padding: .375rem 0; border-bottom: 1px solid var(--slds-g-color-border-base-1, #e5e5e5); }
 .page-thumb { width: 56px; height: 72px; object-fit: cover; border: 1px solid var(--slds-g-color-border-base-1, #c9c9c9); border-radius: .25rem; background: #fff; }
 .page-label { flex: 1; min-width: 0; }
+.confirmed { border-left: 3px solid var(--slds-g-color-success-base-50, #2e844a); background: var(--slds-g-color-neutral-base-95, #f3f3f3); padding: .5rem .75rem; border-radius: .25rem; }
+.confirmed-row { display: flex; flex-wrap: wrap; align-items: center; padding: .125rem 0; }

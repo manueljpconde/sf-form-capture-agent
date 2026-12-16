@@ -13,6 +13,19 @@
 
             <!-- no proposal yet: upload + run -->
             <template lwc:if={noCapture}>
+                <template lwc:if={hasConfirmed}>
+                    <div class="confirmed slds-m-bottom_small">
+                        <template for:each={confirmed} for:item="c">
+                            <div key={c.captureId} class="confirmed-row">
+                                <lightning-icon icon-name="utility:success" size="x-small" class="slds-m-right_x-small"></lightning-icon>
+                                <span>Ficha gravada em {c.when} · {c.summary}</span>
+                                <template for:each={c.files} for:item="f">
+                                    <lightning-button key={f.documentId} variant="base" label={f.label} data-id={f.documentId} onclick={openFile} class="slds-m-left_small"></lightning-button>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
                 <p class="slds-m-bottom_small">Carregue a ficha em papel: uma foto por página, ou um PDF. As fotos são juntas num só PDF, pela ordem que indicar.</p>
                 <lightning-input type="file" label="Fotos ou PDF da ficha" accept={acceptString} multiple
                     onchange={handleFilesSelected} disabled={working}></lightning-input>
