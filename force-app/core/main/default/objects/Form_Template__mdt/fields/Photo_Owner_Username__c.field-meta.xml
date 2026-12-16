@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Photo_Owner_Username__c</fullName>
+    <description>Opcional. Username de um utilizador ativo que passa a ser dono das fotos quando a proposta é confirmada, para que quem carregou as fotos não mantenha acesso se sair da equipa. Vazio = as fotos ficam com quem as carregou.</description>
+    <externalId>false</externalId>
+    <fieldManageability>DeveloperControlled</fieldManageability>
+    <label>Photo Owner Username</label>
+    <length>80</length>
+    <required>false</required>
+    <type>Text</type>
+    <unique>false</unique>
+</CustomField>

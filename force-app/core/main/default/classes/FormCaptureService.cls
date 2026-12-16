@@ -9,6 +9,21 @@ public with sharing class FormCaptureService {
     public static final Set<String> FILE_TYPES = new Set<String>{ 'PDF', 'JPG', 'JPEG', 'PNG', 'HEIC', 'WEBP', 'GIF', 'TIF', 'TIFF' };
     @TestVisible private static FormExtractionGateway gateway = new EinsteinFormExtractionGateway();
 
+    /** Custom permission that grants use of the agent and the review component (S7). */
+    public static final String USE_PERMISSION = 'Form_Capture_Use';
+    // Tests switch the permission check on and off without assigning permission sets
+    @TestVisible private static Boolean permissionOverride;
+
+    public static Boolean canUse() {
+        return permissionOverride != null ? permissionOverride : FeatureManagement.checkPermission(USE_PERMISSION);
+    }
+
+    public static void assertCanUse() {
+        if (!canUse()) {
+            throw new FormCaptureException('Não tem permissão para usar o agente "Preencher a partir de Ficha". Fale com o administrador.');
+        }
+    }
+
     public class ProposeResult {
         public Id captureId;
         public String summary;
@@ -17,6 +32,7 @@ public with sharing class FormCaptureService {
     }
 
     public static ProposeResult propose(Id recordId, List<Id> documentIds) {
+        assertCanUse();
         if (recordId == null) {
             throw new FormCaptureException('Falta o registo de destino.');
         }
@@ -66,12 +82,13 @@ public with sharing class FormCaptureService {
             Model_Used__c = templateName,
             Processing_Seconds__c = secs.setScale(1)
         );
-        // supersede older open proposals of this user for the same record
+        // The audit record is read-only for users (S5). It is written in system mode, only after the
+        // checks above have run in user mode: permission, record access, edit rights and file links.
         List<Form_Capture__c> older = [SELECT Id FROM Form_Capture__c
                                        WHERE Target_Record_Id__c = :recordId AND Status__c = 'Proposed' AND OwnerId = :UserInfo.getUserId() WITH USER_MODE];
         for (Form_Capture__c o : older) { o.Status__c = 'Discarded'; }
-        if (!older.isEmpty()) { update as user older; }
-        insert as user cap;
+        if (!older.isEmpty()) { Database.update(older, AccessLevel.SYSTEM_MODE); }
+        Database.insert(cap, AccessLevel.SYSTEM_MODE);
 
         ProposeResult res = new ProposeResult();
         res.captureId = cap.Id;
@@ -151,8 +168,11 @@ public with sharing class FormCaptureService {
     }
 
     public static Integer confirm(Id captureId, List<Decision> decisions, Boolean warningAcknowledged) {
-        Form_Capture__c cap = [SELECT Id, Target_Record_Id__c, Target_Object__c, Status__c, Proposal_JSON__c, Identifier_Warning__c
+        assertCanUse();
+        Form_Capture__c cap = [SELECT Id, OwnerId, Target_Record_Id__c, Target_Object__c, Form_Template__c, Status__c, Proposal_JSON__c,
+                                      Identifier_Warning__c, Photo_Document_Ids__c
                                FROM Form_Capture__c WHERE Id = :captureId WITH USER_MODE FOR UPDATE];
+        assertOwner(cap);
         if (cap.Status__c != 'Proposed') {
             throw new FormCaptureException('Esta proposta já foi ' + (cap.Status__c == 'Confirmed' ? 'confirmada' : 'fechada') + '.');
         }
@@ -183,15 +203,56 @@ public with sharing class FormCaptureService {
         cap.Confirmed_At__c = System.now();
         cap.Fields_Saved__c = saved;
         cap.Fields_Corrected__c = corrected;
-        update as user cap;
+        cap.Photo_Owner_Transfer__c = transferPhotoOwnership(cap);
+        Database.update(cap, AccessLevel.SYSTEM_MODE);   // audit fields are read-only for users (S5)
         return saved;
     }
 
     public static void discard(Id captureId) {
-        Form_Capture__c cap = [SELECT Id, Status__c FROM Form_Capture__c WHERE Id = :captureId WITH USER_MODE];
+        assertCanUse();
+        Form_Capture__c cap = [SELECT Id, OwnerId, Status__c FROM Form_Capture__c WHERE Id = :captureId WITH USER_MODE];
+        assertOwner(cap);
         if (cap.Status__c != 'Proposed') { throw new FormCaptureException('Esta proposta já está fechada.'); }
         cap.Status__c = 'Discarded';
-        update as user cap;
+        Database.update(cap, AccessLevel.SYSTEM_MODE);
+    }
+
+    public static void markReviewStarted(Id captureId) {
+        assertCanUse();
+        Form_Capture__c cap = [SELECT Id, OwnerId, Review_Started_At__c FROM Form_Capture__c WHERE Id = :captureId WITH USER_MODE];
+        assertOwner(cap);
+        if (cap.Review_Started_At__c == null) {
+            cap.Review_Started_At__c = System.now();
+            Database.update(cap, AccessLevel.SYSTEM_MODE);
+        }
+    }
+
+    /** Only the user who created a proposal can review, confirm or discard it (admins with View All can only read). */
+    private static void assertOwner(Form_Capture__c cap) {
+        if (cap.OwnerId != UserInfo.getUserId()) {
+            throw new FormCaptureException('Só quem criou a proposta a pode rever, confirmar ou descartar.');
+        }
+    }
+
+    /**
+     * F2 (optional): when the Form Template names a photo owner, the photos stop belonging to the uploader,
+     * so that leaving the team does not keep access to them. Best effort: the outcome is recorded on the capture.
+     */
+    @TestVisible
+    private static String transferPhotoOwnership(Form_Capture__c cap) {
+        if (String.isBlank(cap.Photo_Document_Ids__c)) { return null; }
+        Form_Template__mdt tmpl = FormTemplateRepository.findActiveTemplate(cap.Target_Object__c, cap.Form_Template__c);
+        if (tmpl == null || String.isBlank(tmpl.Photo_Owner_Username__c)) { return null; }
+        List<User> owners = [SELECT Id, Name FROM User WHERE Username = :tmpl.Photo_Owner_Username__c AND IsActive = TRUE LIMIT 1];
+        if (owners.isEmpty()) { return 'Não transferida: utilizador ' + tmpl.Photo_Owner_Username__c + ' inexistente ou inativo'; }
+        try {
+            List<ContentDocument> docs = [SELECT Id, OwnerId FROM ContentDocument WHERE Id IN :cap.Photo_Document_Ids__c.split(',')];
+            for (ContentDocument d : docs) { d.OwnerId = owners[0].Id; }
+            Database.update(docs, AccessLevel.SYSTEM_MODE);
+            return ('Transferida para ' + owners[0].Name).left(255);
+        } catch (Exception e) {
+            return ('Não transferida: ' + e.getMessage()).left(255);
+        }
     }
 
     public static Object convert(Schema.DescribeFieldResult d, String v) {

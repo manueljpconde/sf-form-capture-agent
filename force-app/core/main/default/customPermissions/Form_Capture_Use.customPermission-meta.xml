@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomPermission xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Permite usar o agente "Preencher a partir de Ficha" e o componente "Revisão de Ficha". Controla a visibilidade do componente e é verificada pelo motor antes de ler ou gravar.</description>
+    <isLicensed>false</isLicensed>
+    <label>Form Capture – Use</label>
+</CustomPermission>

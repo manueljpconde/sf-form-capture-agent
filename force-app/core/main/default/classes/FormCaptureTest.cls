@@ -19,6 +19,7 @@ private class FormCaptureTest {
     }
 
     private static void setupConfig(String classification, Boolean legalBasis) {
+        FormCaptureService.permissionOverride = true;
         FormTemplateRepository.testTemplate = new Form_Template__mdt(DeveloperName = 'Test_Contact', Object_API_Name__c = 'Contact',
             Active__c = true, Identifier_Field__c = 'LastName', Identifier_Label_On_Form__c = 'Apelido',
             Secondary_Identifier_Field__c = 'Account.Name', Secondary_Identifier_Label__c = 'Entidade',
@@ -238,5 +239,75 @@ private class FormCaptureTest {
         } catch (Exception e) {
             System.assert(true, 'expected in test context: ' + e.getMessage());
         }
+    }
+
+    @IsTest
+    static void deniedWithoutPermission() {
+        setupConfig('Normal', false);
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        Id cid = contact().Id;
+        FormCaptureService.permissionOverride = false;
+        ProposeFromFormAction.Request req = new ProposeFromFormAction.Request();
+        req.recordId = cid;
+        ProposeFromFormAction.Response resp = ProposeFromFormAction.propose(new List<ProposeFromFormAction.Request>{ req })[0];
+        System.assertEquals(null, resp.captureId);
+        System.assert(resp.summary.contains('permissão'), resp.summary);
+        System.assertEquals(null, FormCaptureController.getLatestCapture(cid));
+        System.assertEquals(0, FormCaptureController.getPendingFiles(cid).size());
+        try { FormCaptureService.confirm(null, new List<FormCaptureService.Decision>(), true); System.assert(false); }
+        catch (FormCaptureService.FormCaptureException e) { System.assert(e.getMessage().contains('permissão')); }
+        try { FormCaptureService.discard(null); System.assert(false); }
+        catch (FormCaptureService.FormCaptureException e) { System.assert(e.getMessage().contains('permissão')); }
+    }
+
+    @IsTest
+    static void onlyOwnerCanConfirm() {
+        setupConfig('Normal', false);
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        Id cid = contact().Id;
+        Id capId = FormCaptureService.propose(cid, null).captureId;
+        // simulate a proposal owned by someone else (e.g. an admin with View All looking at it)
+        User other = [SELECT Id FROM User WHERE IsActive = true AND Id != :UserInfo.getUserId() AND UserType = 'Standard' LIMIT 1];
+        Form_Capture__c cap = new Form_Capture__c(Id = capId, OwnerId = other.Id);
+        update cap;
+        try { FormCaptureService.confirm(capId, new List<FormCaptureService.Decision>(), true); System.assert(false); }
+        catch (Exception e) { System.assert(true, e.getMessage()); }
+        try { FormCaptureService.discard(capId); System.assert(false); }
+        catch (Exception e) { System.assert(true, e.getMessage()); }
+    }
+
+    @IsTest
+    static void transfersPhotoOwnershipWhenConfigured() {
+        setupConfig('Normal', false);
+        FormTemplateRepository.testTemplate.Photo_Owner_Username__c = UserInfo.getUserName();
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        Id cid = contact().Id;
+        Id capId = FormCaptureService.propose(cid, null).captureId;
+        FormCaptureService.confirm(capId, new List<FormCaptureService.Decision>(), false);
+        Form_Capture__c cap = [SELECT Photo_Owner_Transfer__c, Status__c FROM Form_Capture__c WHERE Id = :capId];
+        System.assertEquals('Confirmed', cap.Status__c);
+        System.assert(cap.Photo_Owner_Transfer__c.startsWith('Transferida'), cap.Photo_Owner_Transfer__c);
+
+        // unknown user -> recorded, confirmation still succeeds
+        insert new ContentVersion(Title = 'f3', PathOnClient = 'f3.png', VersionData = Blob.valueOf('img'), FirstPublishLocationId = cid);
+        FormTemplateRepository.testTemplate.Photo_Owner_Username__c = 'nobody@invalid.example';
+        Id cap2 = FormCaptureService.propose(cid, null).captureId;
+        FormCaptureService.confirm(cap2, new List<FormCaptureService.Decision>(), false);
+        System.assert([SELECT Photo_Owner_Transfer__c FROM Form_Capture__c WHERE Id = :cap2].Photo_Owner_Transfer__c.startsWith('Não transferida'));
+    }
+
+    @IsTest
+    static void oneItemFeedsSeveralFields() {
+        setupConfig('Normal', false);
+        // the same box ("Web") feeds the LeadSource option group and, as a checkbox, the Department text field
+        FormTemplateRepository.testMaps.add(fm('LS_WEB', 'Web', 'Department', 'Checkbox', null, 'Origem web', null, false));
+        FormSchemaBuilder.Result schema = FormSchemaBuilder.build(FormTemplateRepository.testTemplate, FormTemplateRepository.testMaps);
+        System.assertEquals(1, schema.schemaJson.countMatches('"LS_WEB"'), 'item sent once');
+        FormCaptureService.gateway = new MockGateway(modelJson('checked', 'unchecked', 'unchecked', 'Cardoso'));
+        FormCaptureService.ProposeResult r = FormCaptureService.propose(contact().Id, null);
+        Map<String, FormProposalBuilder.FieldProposal> byField = new Map<String, FormProposalBuilder.FieldProposal>();
+        for (FormProposalBuilder.FieldProposal f : r.proposal.fields) { byField.put(f.fieldApiName, f); }
+        System.assertEquals('Web', byField.get('LeadSource').proposedValue);
+        System.assertEquals('flagged', byField.get('Department').status, 'Manual_Review map listed first keeps precedence');
     }
 }

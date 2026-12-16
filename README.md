@@ -26,7 +26,10 @@ Página do registo
 - Valores ilegíveis ou duvidosos ficam **vazios e assinalados**, nunca inferidos.
 - Só são propostos campos que o utilizador pode editar (FLS). As picklists só aceitam valores ativos; os outros ficam assinalados como "fora da lista".
 - Aviso de registo errado quando o identificador lido na ficha (n.º de processo, nome…) não corresponde ao registo.
-- Toda a leitura e gravação corre com as permissões e a partilha do utilizador (`USER_MODE`).
+- Toda a leitura e a gravação no registo de destino correm com as permissões e a partilha do utilizador (`USER_MODE`).
+- Só quem tem a custom permission **Form Capture – Use** (incluída no permission set *Form Capture – User*) vê o componente e usa o agente; o motor verifica-a antes de ler ou gravar.
+- As propostas (`Form_Capture__c`) e o registo de auditoria são **só de leitura** para os utilizadores: o sistema grava-os depois das verificações de segurança. Só quem criou a proposta a pode confirmar ou descartar.
+- Opcional: na confirmação, as fotos podem passar para um dono designado (`Photo_Owner_Username__c`), para que quem as carregou não mantenha acesso se sair da equipa.
 - Fichas de **categoria especial** (ex.: saúde) não são processadas sem a confirmação da base jurídica e do DPIA (`Legal_Basis_Confirmed__c`).
 
 ## Requisitos
@@ -68,8 +71,10 @@ Página do registo
 | `docs` | Configuração, proteção de dados e teste de leitura |
 
 ## Permission sets
-- **Form Capture – User**: quem preenche registos a partir de fichas (agente + ecrã de revisão). O acesso ao objeto de destino vem das permissões próprias do utilizador.
-- **Form Capture – Admin**: vê todas as propostas e a resposta bruta do modelo, para auditoria.
+- **Form Capture – User**: quem preenche registos a partir de fichas (agente + ecrã de revisão, custom permission *Form Capture – Use*). O acesso ao objeto de destino vem das permissões próprias do utilizador. De preferência, inclua-o no grupo de permissões (PSG) da equipa.
+- **Form Capture – Admin**: só leitura de todas as propostas e da resposta bruta do modelo, para auditoria. Atribuir só a administradores nomeados.
+
+Na página de registo, defina no componente **Revisão de Ficha** a regra de visibilidade `{!$Permission.CustomPermission.Form_Capture_Use} = true` (já incluída nas páginas de exemplo).
 
 ## Medição
 `Form_Capture__c` guarda, por ficha: campos propostos, assinalados, corrigidos e gravados, tempo de processamento, início da revisão, e quem confirmou e quando. Com isto pode medir o tempo por ficha, as fichas que entram no Salesforce por mês e a taxa de correção por campo.

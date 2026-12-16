@@ -14,6 +14,7 @@ A configuração é feita só com **Custom Metadata**, sem alterar código. Veja
 | Prompt Template | `Form_Extract` | Pode apontar para um template seu, com outro modelo |
 | Data Classification | Normal / Categoria especial | |
 | Legal Basis and DPIA Confirmed | ✓ | Obrigatório em categoria especial |
+| Photo Owner Username | `arquivo@org.pt` | Opcional: na confirmação, as fotos passam para este utilizador ativo, para que quem as carregou não mantenha acesso se sair da equipa. O resultado fica em `Form_Capture__c.Photo_Owner_Transfer__c` |
 
 ## 2. Form Field Map (`Form_Field_Map__mdt`) – um por item da ficha
 | Item Type | Quando usar | Campos relevantes |
@@ -34,4 +35,6 @@ A configuração é feita só com **Custom Metadata**, sem alterar código. Veja
 - Os campos com escalas que não existem na ficha (ex.: uma classificação que só o técnico pode dar) devem ficar como **Manual_Review**.
 
 ## 3. Página de registo
-Adicione o componente **Revisão de Ficha** à página de registo do objeto (Lightning App Builder) e ative-a.
+Adicione o componente **Revisão de Ficha** à página de registo do objeto (Lightning App Builder), defina a regra de visibilidade **Custom Permission → Form_Capture_Use = true** e ative a página. Quem não tiver a permissão vê a página sem o componente.
+
+> As fotos ficam anexadas ao registo e são visíveis para quem pode **ler** esse registo. Se isso não for aceitável, reveja a partilha do objeto antes de ativar o agente.
