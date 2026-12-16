@@ -4,7 +4,13 @@
             <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar" title="Atualizar" onclick={handleRefresh}></lightning-button-icon>
         </div>
         <div class="fcr-stage slds-p-horizontal_medium slds-p-bottom_medium">
-            <canvas class="fcr-confetti" aria-hidden="true"></canvas>
+            <template lwc:if={hasConfetti}>
+                <div class="fcr-confetti" aria-hidden="true">
+                    <template for:each={confettiPieces} for:item="p">
+                        <span key={p.key} class="fcr-piece" style={p.style}></span>
+                    </template>
+                </div>
+            </template>
             <template lwc:if={celebration}>
                 <div class={celebrationClass} role="status" aria-live="polite">
                     <lightning-icon icon-name="utility:success" size="small" variant="success" class="slds-m-right_small"></lightning-icon>

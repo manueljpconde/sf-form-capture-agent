@@ -121,6 +121,7 @@ describe('c-form-capture-review', () => {
         expect(banner.classList.contains('fcr-celebration-big')).toBe(true);
         expect(el.shadowRoot.querySelector('.fcr-celebration-title').textContent).toContain('Marco atingido: 10 avaliações diagnósticas');
         expect(el.shadowRoot.querySelector('.fcr-progress').textContent).toContain('10 de 100');
+        expect(el.shadowRoot.querySelectorAll('.fcr-piece').length).toBe(140);
     });
 
     it('depois de gravar mostra a ficha gravada e o link para a abrir', async () => {

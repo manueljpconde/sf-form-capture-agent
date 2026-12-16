@@ -6,7 +6,7 @@ import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCa
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
 import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
 import getProgress from '@salesforce/apex/FormCaptureController.getProgress';
-import { launchConfetti, milestoneCrossed } from './celebrate';
+import { buildConfetti, milestoneCrossed } from './celebrate';
 import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
 import markReviewStarted from '@salesforce/apex/FormCaptureController.markReviewStarted';
 import confirm from '@salesforce/apex/FormCaptureController.confirm';
@@ -51,6 +51,8 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     @track confirmed = [];
     progress;
     celebration;
+    confettiPieces = [];
+    confettiTimer;
     showLargeUpload = false;
     workingMessage = '';
     workingStep = 0;
@@ -73,6 +75,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
 
     disconnectedCallback() {
         this.stopWorking();
+        clearTimeout(this.confettiTimer);
     }
 
     // ---------- progress panel
@@ -207,6 +210,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         const label = (this.progress.objectLabel || 'registos').toLowerCase();
         return `${this.progress.done} de ${this.progress.total} ${label} com ficha gravada (${this.progressPercent}%)`;
     }
+    get hasConfetti() { return this.confettiPieces.length > 0; }
     get celebrationClass() { return this.celebration && this.celebration.big ? 'fcr-celebration fcr-celebration-big slds-m-bottom_small' : 'fcr-celebration slds-m-bottom_small'; }
     dismissCelebration() { this.celebration = undefined; }
 
@@ -228,8 +232,14 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
             detail = `${saved} campo(s) gravado(s) nesta ficha. Faltam ${remaining}.`;
         }
         this.celebration = { title, detail, big: !!milestone };
-        // after the banner renders, burst over the card
-        Promise.resolve().then(() => launchConfetti(this.template.querySelector('canvas.fcr-confetti'), { big: !!milestone }));
+        const confetti = buildConfetti(!!milestone);
+        this.confettiPieces = confetti.pieces;
+        clearTimeout(this.confettiTimer);
+        if (confetti.pieces.length) {
+            // remove the pieces once the CSS animation has finished
+            // eslint-disable-next-line @lwc/lwc/no-async-operation
+            this.confettiTimer = setTimeout(() => { this.confettiPieces = []; }, confetti.durationMs);
+        }
     }
     get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
     get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }

@@ -21,9 +21,16 @@
 .fcr-busy-title { font-size: 1.125rem; font-weight: 700; color: var(--slds-g-color-neutral-base-10, #181818); }
 .fcr-busy-sub { margin-top: .125rem; color: var(--slds-g-color-neutral-base-30, #444); }
 .fcr-stage { position: relative; }
-.fcr-confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 .fcr-celebration { display: flex; align-items: center; padding: .75rem 1rem; border-radius: .5rem; border: 1px solid var(--slds-g-color-success-base-50, #2e844a); background: var(--slds-g-color-success-base-95, #ebf7e6); }
 .fcr-celebration-big { border-width: 2px; padding: 1rem 1.25rem; }
 .fcr-celebration-text { flex: 1; min-width: 0; }
 .fcr-celebration-title { font-weight: 700; font-size: 1rem; }
 .fcr-celebration-big .fcr-celebration-title { font-size: 1.25rem; }
+.fcr-confetti { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 5; }
+.fcr-piece { position: absolute; top: -14px; border-radius: 2px; opacity: 0; animation-name: fcr-fall; animation-timing-function: cubic-bezier(.25, .6, .45, 1); animation-fill-mode: forwards; }
+@keyframes fcr-fall {
+    0% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+    80% { opacity: 1; }
+    100% { transform: translate(var(--fcr-drift), 420px) rotate(var(--fcr-rot)); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .fcr-confetti { display: none; } }

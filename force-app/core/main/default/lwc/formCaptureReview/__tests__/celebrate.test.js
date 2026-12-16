@@ -1,4 +1,4 @@
-import { milestoneCrossed, launchConfetti } from '../celebrate';
+import { milestoneCrossed, buildConfetti } from '../celebrate';
 
 describe('celebrate', () => {
     it('deteta marcos em números e em percentagem do total', () => {
@@ -11,8 +11,20 @@ describe('celebrate', () => {
         expect(milestoneCrossed(5, 5, 622)).toBeNull();
     });
 
-    it('não falha sem canvas disponível', () => {
-        expect(() => launchConfetti(null)).not.toThrow();
-        expect(() => launchConfetti(document.createElement('canvas'))).not.toThrow();
+    it('cria mais confetes nos marcos, cada um com a sua animação', () => {
+        const small = buildConfetti(false);
+        const big = buildConfetti(true);
+        expect(small.pieces.length).toBe(60);
+        expect(big.pieces.length).toBe(140);
+        expect(big.durationMs).toBeGreaterThan(small.durationMs);
+        expect(small.pieces[0].style).toMatch(/animation-duration:\d+ms/);
+        expect(small.pieces[0].style).toContain('--fcr-drift');
+    });
+
+    it('não mostra confetes a quem pediu para reduzir o movimento', () => {
+        const original = window.matchMedia;
+        window.matchMedia = () => ({ matches: true });
+        expect(buildConfetti(true).pieces).toEqual([]);
+        window.matchMedia = original;
     });
 });
