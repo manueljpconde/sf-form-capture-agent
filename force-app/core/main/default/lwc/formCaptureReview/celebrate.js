@@ -1,6 +1,6 @@
 /**
- * Short confetti burst on a canvas laid over the card. No external library.
- * Does nothing when the user asked the system to reduce motion, or when the canvas is not available.
+ * Confetti made of small elements animated with CSS (no canvas, no animation loop in code), so it runs
+ * the same way under Lightning Web Security. Nothing is shown when the user asked to reduce motion.
  */
 const COLORS = ['#0176d3', '#2e844a', '#fe9339', '#ba01ff', '#06a59a', '#ffd700'];
 
@@ -26,54 +26,30 @@ export function milestoneCrossed(before, after, total) {
 }
 
 /**
- * @param {HTMLCanvasElement} canvas canvas covering the area to celebrate
- * @param {{big?: boolean}} options big = milestone (more confetti, longer)
+ * Pieces of confetti for the template. Each piece carries its own position, colour, size, delay,
+ * duration, drift and rotation as inline CSS (the fall itself is a CSS animation).
+ * @param {boolean} big milestone: more pieces, longer
+ * @returns {{pieces: Array<{key: string, style: string}>, durationMs: number}}
  */
-export function launchConfetti(canvas, options = {}) {
-    if (!canvas || prefersReducedMotion()) return;
-    const ctx = canvas.getContext && canvas.getContext('2d');
-    if (!ctx) return;
-    const big = !!options.big;
-    const width = (canvas.width = canvas.offsetWidth || 600);
-    const height = (canvas.height = canvas.offsetHeight || 300);
-    const count = big ? 220 : 90;
-    const duration = big ? 3200 : 1700;
+export function buildConfetti(big) {
+    if (prefersReducedMotion()) return { pieces: [], durationMs: 0 };
+    const count = big ? 140 : 60;
+    const maxDuration = big ? 3200 : 2000;
     const pieces = [];
     for (let i = 0; i < count; i++) {
+        const left = Math.round(Math.random() * 100);
+        const w = 6 + Math.round(Math.random() * 6);
+        const h = Math.round(w * 0.45);
+        const delay = Math.round(Math.random() * (big ? 700 : 400));
+        const duration = Math.round(maxDuration * (0.6 + Math.random() * 0.4)) - delay;
+        const drift = Math.round((Math.random() - 0.5) * 220);
+        const rot = Math.round((Math.random() - 0.5) * 1080);
         pieces.push({
-            x: width / 2 + (Math.random() - 0.5) * width * 0.3,
-            y: height * 0.35,
-            vx: (Math.random() - 0.5) * (big ? 14 : 10),
-            vy: -Math.random() * (big ? 13 : 9) - 3,
-            size: 4 + Math.random() * 5,
-            rot: Math.random() * Math.PI,
-            vr: (Math.random() - 0.5) * 0.3,
-            color: COLORS[i % COLORS.length]
+            key: `c${i}`,
+            style: `left:${left}%;width:${w}px;height:${h}px;background-color:${COLORS[i % COLORS.length]};`
+                + `animation-delay:${delay}ms;animation-duration:${Math.max(600, duration)}ms;`
+                + `--fcr-drift:${drift}px;--fcr-rot:${rot}deg;`
         });
     }
-    const start = Date.now();
-    const frame = () => {
-        const t = Date.now() - start;
-        ctx.clearRect(0, 0, width, height);
-        if (t > duration) return;
-        const fade = t > duration * 0.7 ? 1 - (t - duration * 0.7) / (duration * 0.3) : 1;
-        pieces.forEach((p) => {
-            p.vy += 0.35;
-            p.vx *= 0.99;
-            p.x += p.vx;
-            p.y += p.vy;
-            p.rot += p.vr;
-            ctx.save();
-            ctx.globalAlpha = Math.max(0, fade);
-            ctx.translate(p.x, p.y);
-            ctx.rotate(p.rot);
-            ctx.fillStyle = p.color;
-            ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
-            ctx.restore();
-        });
-        // eslint-disable-next-line @lwc/lwc/no-async-operation
-        requestAnimationFrame(frame);
-    };
-    // eslint-disable-next-line @lwc/lwc/no-async-operation
-    requestAnimationFrame(frame);
+    return { pieces, durationMs: maxDuration + 200 };
 }

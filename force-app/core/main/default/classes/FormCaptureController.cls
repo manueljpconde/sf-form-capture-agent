@@ -92,9 +92,10 @@ public with sharing class FormCaptureController {
     }
 
     /**
-     * Team progress for this object: how many records already have a confirmed form, out of the records the
-     * user can see. "done" is an aggregate over all users' confirmed readings (only a count, no record data),
-     * so the team sees its shared progress even though each proposal is private to its author.
+     * Team progress for this object: how many records the user can see already have a confirmed form, out of
+     * the records the user can see. The confirmed readings of all users are read in system mode only to get
+     * the record ids (each proposal is private to its author); the count itself runs in user mode, so deleted
+     * records and records the user cannot see are not counted. Only numbers are returned.
      */
     @AuraEnabled
     public static ProgressView getProgress(Id recordId) {
@@ -105,10 +106,13 @@ public with sharing class FormCaptureController {
             String objectName = d.getName();
             v.objectLabel = d.getLabelPlural();
             v.total = Database.countQuery('SELECT COUNT() FROM ' + objectName, AccessLevel.USER_MODE);
-            List<AggregateResult> ars = [SELECT COUNT_DISTINCT(Target_Record_Id__c) c FROM Form_Capture__c
-                                         WHERE Status__c = 'Confirmed' AND Target_Object__c = :objectName WITH SYSTEM_MODE];
-            AggregateResult ar = ars[0];
-            v.done = Math.min((Integer) ar.get('c'), v.total);
+            Set<Id> withForm = new Set<Id>();
+            for (Form_Capture__c c : [SELECT Target_Record_Id__c FROM Form_Capture__c
+                                      WHERE Status__c = 'Confirmed' AND Target_Object__c = :objectName WITH SYSTEM_MODE LIMIT 45000]) {
+                if (c.Target_Record_Id__c instanceof Id) { withForm.add((Id) c.Target_Record_Id__c); }
+            }
+            v.done = withForm.isEmpty() ? 0
+                : Database.countQuery('SELECT COUNT() FROM ' + objectName + ' WHERE Id IN :withForm', AccessLevel.USER_MODE);
             return v;
         } catch (Exception e) {
             throw new AuraHandledException(e.getMessage());

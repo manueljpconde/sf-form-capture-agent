@@ -6,7 +6,7 @@ import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCa
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
 import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
 import getProgress from '@salesforce/apex/FormCaptureController.getProgress';
-import { launchConfetti, milestoneCrossed } from './celebrate';
+import { buildConfetti, milestoneCrossed } from './celebrate';
 import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
 import markReviewStarted from '@salesforce/apex/FormCaptureController.markReviewStarted';
 import confirm from '@salesforce/apex/FormCaptureController.confirm';
@@ -17,7 +17,7 @@ import { buildPdfFromJpegs, toBase64 } from './pdfBuilder';
 const REASONS = {
     illegible: 'Ilegível',
     uncertain: 'Duvidoso',
-    not_found: 'Não encontrado',
+    not_found: 'Em branco na ficha',
     out_of_list: 'Fora da lista',
     not_on_form: 'Preencher à mão',
     conflict: 'Várias opções',
@@ -51,6 +51,8 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     @track confirmed = [];
     progress;
     celebration;
+    confettiPieces = [];
+    confettiTimer;
     showLargeUpload = false;
     workingMessage = '';
     workingStep = 0;
@@ -73,6 +75,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
 
     disconnectedCallback() {
         this.stopWorking();
+        clearTimeout(this.confettiTimer);
     }
 
     // ---------- progress panel
@@ -154,6 +157,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
                 verify: f.needsVerification,
                 reasonLabel: flagged ? REASONS[f.reason] || f.reason : '',
                 rowClass: flagged ? 'row row-flagged' : differs ? 'row row-differs' : 'row',
+                manual: flagged && f.reason === 'not_on_form',
                 isPicklist: type === 'PICKLIST',
                 isMulti: type === 'MULTIPICKLIST',
                 isBoolean: type === 'BOOLEAN',
@@ -194,6 +198,22 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     get photoLabel() { return this.photos.length ? `${this.photoIndex + 1} / ${this.photos.length}` : ''; }
     get prevDisabled() { return this.photoIndex === 0; }
     get nextDisabled() { return this.photoIndex >= this.photos.length - 1; }
+    // fields the form does not cover ("Preencher à mão") are grouped at the end, collapsed by default
+    showManual = false;
+    get manualRows() { return this.rows.filter((r) => r.manual); }
+    get visibleRows() {
+        const main = this.rows.filter((r) => !r.manual);
+        const manual = this.manualRows;
+        if (!manual.length) return main;
+        const toggle = {
+            key: '__manual', isToggle: true,
+            label: `Campos que a ficha não cobre (${manual.length}): preencher à mão, se for preciso`,
+            icon: this.showManual ? 'utility:chevrondown' : 'utility:chevronright'
+        };
+        return this.showManual ? [...main, toggle, ...manual] : [...main, toggle];
+    }
+    toggleManual() { this.showManual = !this.showManual; }
+    get needsAck() { return !!this.warning && !this.warningAcknowledged; }
     get applyCount() { return this.rows.filter((r) => r.apply).length; }
     get flaggedCount() { return this.rows.filter((r) => r.flagged).length; }
     get confirmDisabled() { return this.working || (this.warning && !this.warningAcknowledged); }
@@ -207,14 +227,15 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         const label = (this.progress.objectLabel || 'registos').toLowerCase();
         return `${this.progress.done} de ${this.progress.total} ${label} com ficha gravada (${this.progressPercent}%)`;
     }
-    get celebrationClass() { return this.celebration && this.celebration.big ? 'celebration celebration-big slds-m-bottom_small' : 'celebration slds-m-bottom_small'; }
+    get hasConfetti() { return this.confettiPieces.length > 0; }
+    get celebrationClass() { return this.celebration && this.celebration.big ? 'fcr-celebration fcr-celebration-big slds-m-bottom_small' : 'fcr-celebration slds-m-bottom_small'; }
     dismissCelebration() { this.celebration = undefined; }
 
     /** Message + confetti after a confirmation that saved at least one field; bigger on milestones. */
     celebrate(saved, before) {
         const p = this.progress || { done: 0, total: 0 };
         const label = (p.objectLabel || 'registos').toLowerCase();
-        const milestone = milestoneCrossed(before, p.done, p.total);
+        const milestone = milestoneCrossed(before === null ? Math.max(0, p.done - 1) : before, p.done, p.total);
         const remaining = Math.max(0, p.total - p.done);
         let title = 'Ficha passada para o Salesforce';
         let detail = `${saved} campo(s) gravado(s). Menos uma ficha só em papel.`;
@@ -228,8 +249,14 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
             detail = `${saved} campo(s) gravado(s) nesta ficha. Faltam ${remaining}.`;
         }
         this.celebration = { title, detail, big: !!milestone };
-        // after the banner renders, burst over the card
-        Promise.resolve().then(() => launchConfetti(this.template.querySelector('canvas.confetti'), { big: !!milestone }));
+        const confetti = buildConfetti(!!milestone);
+        this.confettiPieces = confetti.pieces;
+        clearTimeout(this.confettiTimer);
+        if (confetti.pieces.length) {
+            // remove the pieces once the CSS animation has finished
+            // eslint-disable-next-line @lwc/lwc/no-async-operation
+            this.confettiTimer = setTimeout(() => { this.confettiPieces = []; }, confetti.durationMs);
+        }
     }
     get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
     get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }
@@ -433,7 +460,8 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     async handleConfirm() {
         const decisions = this.rows.map((r) => ({ fieldApiName: r.key, value: r.value, apply: r.apply }));
         this.startWorking('A gravar no registo…');
-        const before = this.progress ? this.progress.done : 0;
+        // unknown before (progress did not load): only this form counts, so no false milestone
+        const before = this.progress ? this.progress.done : null;
         try {
             const saved = await confirm({ captureId: this.capture.captureId, decisionsJson: JSON.stringify(decisions), warningAcknowledged: this.warningAcknowledged });
             await notifyRecordUpdateAvailable([{ recordId: this.recordId }]);

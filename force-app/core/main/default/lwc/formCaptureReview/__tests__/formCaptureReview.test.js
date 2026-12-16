@@ -71,7 +71,7 @@ describe('c-form-capture-review', () => {
         input.dispatchEvent(new CustomEvent('change', { detail: { files: [p2, pdf, p1] } }));
         // eslint-disable-next-line no-await-in-loop
         for (let i = 0; i < 6; i++) await flush();
-        const labels = [...el.shadowRoot.querySelectorAll('.page .slds-truncate')].map((n) => n.textContent);
+        const labels = [...el.shadowRoot.querySelectorAll('.fcr-page .slds-truncate')].map((n) => n.textContent);
         expect(labels).toEqual(['IMG_0001.jpg', 'IMG_0002.jpg']);
         expect(saveFormFile).toHaveBeenCalledTimes(1);
         expect(saveFormFile.mock.calls[0][0].fileName).toBe('ficha.pdf');
@@ -91,10 +91,10 @@ describe('c-form-capture-review', () => {
         const read = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Ler ficha');
         read.click();
         await flush();
-        const busy = el.shadowRoot.querySelector('.busy');
+        const busy = el.shadowRoot.querySelector('.fcr-busy');
         expect(busy).not.toBeNull();
         expect(busy.getAttribute('role')).toBe('status');
-        expect(el.shadowRoot.querySelector('.busy-title').textContent).toContain('A ler a ficha');
+        expect(el.shadowRoot.querySelector('.fcr-busy-title').textContent).toContain('A ler a ficha');
         expect(el.shadowRoot.querySelector('lightning-spinner')).not.toBeNull();
     });
 
@@ -116,11 +116,12 @@ describe('c-form-capture-review', () => {
         btn.click();
         // eslint-disable-next-line no-await-in-loop
         for (let i = 0; i < 6; i++) await flush();
-        const banner = el.shadowRoot.querySelector('.celebration');
+        const banner = el.shadowRoot.querySelector('.fcr-celebration');
         expect(banner).not.toBeNull();
-        expect(banner.classList.contains('celebration-big')).toBe(true);
-        expect(el.shadowRoot.querySelector('.celebration-title').textContent).toContain('Marco atingido: 10 avaliações diagnósticas');
-        expect(el.shadowRoot.querySelector('.progress').textContent).toContain('10 de 100');
+        expect(banner.classList.contains('fcr-celebration-big')).toBe(true);
+        expect(el.shadowRoot.querySelector('.fcr-celebration-title').textContent).toContain('Marco atingido: 10 avaliações diagnósticas');
+        expect(el.shadowRoot.querySelector('.fcr-progress').textContent).toContain('10 de 100');
+        expect(el.shadowRoot.querySelectorAll('.fcr-piece').length).toBe(140);
     });
 
     it('depois de gravar mostra a ficha gravada e o link para a abrir', async () => {
@@ -131,7 +132,7 @@ describe('c-form-capture-review', () => {
         el.recordId = 'a0c000000000001';
         document.body.appendChild(el);
         await flush(); await flush();
-        const row = el.shadowRoot.querySelector('.confirmed-row');
+        const row = el.shadowRoot.querySelector('.fcr-confirmed-row');
         expect(row).not.toBeNull();
         expect(row.textContent).toContain('12 campo(s) gravado(s)');
         const open = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Abrir Ficha 2026-12-16 (7 páginas)');
@@ -149,8 +150,17 @@ describe('c-form-capture-review', () => {
         const byKey = Object.fromEntries(applies.map((i) => [i.dataset.key, i.checked]));
         expect(byKey.Depression__c).toBe(false);
         expect(byKey.Aggressive__c).toBe(true);
-        expect(byKey.Short_Term_Memory__c).toBe(false);
         const confirmBtn = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => (b.label || '').startsWith('Confirmar'));
         expect(confirmBtn.disabled).toBe(true);
+        // the reason is shown next to the disabled button
+        expect(el.shadowRoot.querySelector('.fcr-ack-hint').textContent).toContain('confirme primeiro que esta ficha pertence a este registo');
+        // fields the form does not cover are collapsed at the end
+        expect(byKey.Short_Term_Memory__c).toBeUndefined();
+        const toggle = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => (b.label || '').startsWith('Campos que a ficha não cobre (1)'));
+        expect(toggle).toBeTruthy();
+        toggle.click();
+        await flush();
+        const keysAfter = [...el.shadowRoot.querySelectorAll('lightning-input[data-key]')].map((i) => i.dataset.key);
+        expect(keysAfter).toContain('Short_Term_Memory__c');
     });
 });
