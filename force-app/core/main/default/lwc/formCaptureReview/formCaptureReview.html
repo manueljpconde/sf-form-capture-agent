@@ -13,20 +13,51 @@
 
             <!-- no proposal yet: upload + run -->
             <template lwc:if={noCapture}>
-                <p class="slds-m-bottom_small">Carregue as fotos da ficha em papel (uma por página). Depois peça ao agente para a preencher, ou clique em <b>Ler ficha</b>.</p>
-                <lightning-file-upload label="Fotos da ficha" name="formPhotos" accept={acceptedFormats} record-id={recordId}
-                    onuploadfinished={handleUploadFinished} multiple></lightning-file-upload>
+                <p class="slds-m-bottom_small">Carregue a ficha em papel: uma foto por página, ou um PDF. As fotos são juntas num só PDF, pela ordem que indicar.</p>
+                <lightning-input type="file" label="Fotos ou PDF da ficha" accept={acceptString} multiple
+                    onchange={handleFilesSelected} disabled={working}></lightning-input>
+
+                <template lwc:if={hasPages}>
+                    <div class="slds-m-top_small slds-text-title">{pagesTitle}</div>
+                    <ul class="pages slds-m-vertical_x-small">
+                        <template for:each={pages} for:item="p">
+                            <li key={p.key} class="page">
+                                <img src={p.dataUrl} alt={p.label} class="page-thumb" />
+                                <div class="page-label">
+                                    <div class="slds-text-title_bold">{p.label}</div>
+                                    <div class="slds-text-color_weak slds-truncate" title={p.name}>{p.name}</div>
+                                </div>
+                                <lightning-button-group>
+                                    <lightning-button-icon icon-name="utility:arrowup" alternative-text="Subir" data-key={p.key} data-dir="-1" onclick={movePage} disabled={p.first}></lightning-button-icon>
+                                    <lightning-button-icon icon-name="utility:arrowdown" alternative-text="Descer" data-key={p.key} data-dir="1" onclick={movePage} disabled={p.last}></lightning-button-icon>
+                                    <lightning-button-icon icon-name="utility:delete" alternative-text="Retirar" data-key={p.key} onclick={removePage}></lightning-button-icon>
+                                </lightning-button-group>
+                            </li>
+                        </template>
+                    </ul>
+                    <lightning-button variant="brand" label="Juntar páginas e ler ficha" icon-name="utility:magicwand" onclick={handleBuildAndRun} disabled={working}></lightning-button>
+                    <lightning-button label="Cancelar" onclick={clearPages} disabled={working} class="slds-m-left_x-small"></lightning-button>
+                </template>
+
+                <template lwc:if={showLargeUpload}>
+                    <div class="slds-m-top_small">
+                        <lightning-file-upload label="PDF grande (mais de 2,7 MB)" name="formPdf" accept={acceptedFormats} record-id={recordId}
+                            onuploadfinished={handleUploadFinished}></lightning-file-upload>
+                    </div>
+                </template>
+
                 <template lwc:if={hasPending}>
-                    <div class="slds-m-top_small slds-text-title">Fotos por processar</div>
+                    <div class="slds-m-top_small slds-text-title">Ficheiros por ler</div>
                     <ul class="slds-list_dotted slds-m-bottom_small">
                         <template for:each={pendingFiles} for:item="f">
                             <li key={f.documentId}>{f.title}</li>
                         </template>
                     </ul>
                     <lightning-button variant="brand" label="Ler ficha" icon-name="utility:magicwand" onclick={handleRun} disabled={working}></lightning-button>
-                    <template lwc:if={working}>
-                        <span class="slds-m-left_small slds-text-color_weak">A ler a ficha… pode demorar até 30 segundos.</span>
-                    </template>
+                </template>
+
+                <template lwc:if={working}>
+                    <div class="slds-m-top_x-small slds-text-color_weak">{workingMessage}</div>
                 </template>
             </template>
 
@@ -47,6 +78,9 @@
                                 <img src={photoUrl} class={photoClass} alt="Foto da ficha" onclick={toggleZoom} />
                             </template>
                         </div>
+                        <template lwc:if={isPdfPhoto}>
+                            <div class="slds-text-color_weak slds-m-top_xx-small">PDF com várias páginas: abra a pré-visualização para ver todas.</div>
+                        </template>
                         <div class="slds-grid slds-grid_align-spread slds-m-top_x-small">
                             <lightning-button-group>
                                 <lightning-button-icon icon-name="utility:chevronleft" alternative-text="Anterior" onclick={prevPhoto} disabled={prevDisabled}></lightning-button-icon>

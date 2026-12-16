@@ -16,6 +16,8 @@ public with sharing class ProposeFromFormAction {
         public String summary;
         @InvocableVariable(label='Has Warning' description='Verdadeiro se o identificador da ficha não corresponde ao registo')
         public Boolean hasWarning;
+        @InvocableVariable(label='Proposal Created' description='Verdadeiro se a proposta foi criada (ou já existia para este pedido); falso se falhou')
+        public Boolean proposalCreated;
     }
 
     @InvocableMethod(label='Propor valores a partir de ficha em papel' description='Lê as fotos da ficha anexadas ao registo aberto e cria uma proposta para revisão. Nunca grava no registo.')
@@ -30,13 +32,15 @@ public with sharing class ProposeFromFormAction {
                         if (String.isNotBlank(s)) { docs.add(Id.valueOf(s.trim())); }
                     }
                 }
-                FormCaptureService.ProposeResult res = FormCaptureService.propose(Id.valueOf(r.recordId.trim()), docs);
+                FormCaptureService.ProposeResult res = FormCaptureService.proposeOnce(Id.valueOf(r.recordId.trim()), docs);
                 resp.captureId = res.captureId;
                 resp.summary = res.summary;
                 resp.hasWarning = res.hasWarning;
+                resp.proposalCreated = res.captureId != null;
             } catch (Exception e) {
                 resp.summary = 'Não foi possível criar a proposta: ' + e.getMessage();
                 resp.hasWarning = false;
+                resp.proposalCreated = false;
             }
             out.add(resp);
         }

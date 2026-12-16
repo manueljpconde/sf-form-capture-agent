@@ -9,7 +9,9 @@ Agente **Agentforce** (Agent Script) que lê fotos de uma ficha em papel preench
 ```
 Página do registo
  ├─ Componente "Revisão de Ficha" (LWC)
- │    ├─ Carregar fotos  → ficam anexadas ao registo (prova da origem)
+ │    ├─ Carregar fotos (uma por página) ou PDF
+ │    │    └─ fotos ordenadas e juntas num só PDF no navegador → anexado ao registo (prova da origem)
+ │    ├─ Botão "Ler ficha" / "Juntar páginas e ler ficha"  → mesma leitura que o agente
  │    ├─ Proposta: foto | campo | valor atual | valor proposto | estado
  │    └─ Confirmar → grava com as permissões do utilizador e regista quem e quando
  └─ Painel Agentforce → agente "Preencher a partir de Ficha"
@@ -21,7 +23,8 @@ Página do registo
 ```
 
 ### Regras garantidas pelo código
-- O agente **só lê e propõe**: não grava, não cria e não procura registos.
+- A leitura (pelo botão ou pelo agente) **só propõe**: não grava, não cria e não procura registos.
+- As fotos são reduzidas (~1600 px, o que o modelo lê) e juntas num PDF **no navegador**; só o PDF é enviado e fica anexado ao registo, visível apenas para utilizadores internos e com o acesso do registo.
 - Nada é gravado sem confirmação. Um valor existente só é substituído se o utilizador escolher explicitamente "Aplicar", e vê o valor atual ao lado do proposto.
 - Valores ilegíveis ou duvidosos ficam **vazios e assinalados**, nunca inferidos.
 - Só são propostos campos que o utilizador pode editar (FLS). As picklists só aceitam valores ativos; os outros ficam assinalados como "fora da lista".
@@ -71,6 +74,7 @@ python3 scripts/build-variant.py --prefix acme_ --labels variants/example/labels
 - Na configuração da ficha (`--config`, pode repetir-se), só mudam os nomes dos campos dos registos de Custom Metadata. Os valores, como os campos do objeto de destino, ficam iguais.
 - As etiquetas vêm do ficheiro JSON. Copie `variants/example/labels.json` e traduza-o.
 - O script falha se uma etiqueta de campo tiver mais de 40 caracteres ou se ficar algum nome sem prefixo.
+- `--without-agent` gera uma versão sem o agente e sem acesso ao agente nos permission sets, para orgs onde só se liga o Einstein Generative AI e a leitura se faz pelo componente.
 - Gere a versão de novo sempre que o motor mudar, e instale-a a partir da pasta de saída.
 
 ## Estrutura
@@ -98,6 +102,11 @@ Na página de registo, defina no componente **Revisão de Ficha** a regra de vis
 - **Apex** (`FormCaptureTest`): os testes criam um utilizador próprio, com o permission set *Form Capture – User*, e correm como esse utilizador. O resultado não depende das permissões de quem faz a instalação. Os campos que a segurança da org não deixa editar não devem ser propostos, e os testes verificam isso.
 - **LWC**: lint (`npm run lint`) e testes Jest (`npm test`) do componente **Revisão de Ficha**.
 - **GitHub Actions**: cada pull request corre o lint e os testes LWC. Os testes Apex também correm quando o repositório tem o segredo `SF_AUTH_URL`, que dá acesso a uma org de integração com Agentforce e Einstein Generative AI ativos. Sem esse segredo, esse passo não corre.
+
+## Limitações conhecidas
+- **Agente:** na nossa validação, o agente nem sempre chamou a leitura e não recebeu o registo aberto da página. Recomendamos a leitura pelo botão do componente até isso estar resolvido. Um pedido repetido do agente já não gera uma segunda leitura.
+- **Tamanho:** o PDF enviado pelo componente tem no máximo 2,7 MB (as fotos são comprimidas até caber). PDFs digitalizados maiores usam o carregamento normal, que aparece automaticamente.
+- **HEIC:** fotos HEIC só abrem nos navegadores que as suportam; no iPhone, use o formato "Mais compatível" (JPG).
 
 ## Licença
 Apache-2.0, ver [LICENSE](LICENSE). Fornecido "tal como está", sem garantias.

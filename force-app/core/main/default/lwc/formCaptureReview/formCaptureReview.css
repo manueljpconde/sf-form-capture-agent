@@ -9,3 +9,7 @@
 .tag-warn { background: #fddde3; color: #8c4b02; background-color: #fef0cd; }
 .tag-info { background: #d8e6fe; color: #0b5cab; }
 .tag-verify { background: #ecebea; color: #3e3e3c; }
+.pages { list-style: none; margin: 0; padding: 0; }
+.page { display: flex; align-items: center; gap: .75rem; padding: .375rem 0; border-bottom: 1px solid var(--slds-g-color-border-base-1, #e5e5e5); }
+.page-thumb { width: 56px; height: 72px; object-fit: cover; border: 1px solid var(--slds-g-color-border-base-1, #c9c9c9); border-radius: .25rem; background: #fff; }
+.page-label { flex: 1; min-width: 0; }

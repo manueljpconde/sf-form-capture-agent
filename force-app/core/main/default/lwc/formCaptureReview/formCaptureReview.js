@@ -8,6 +8,8 @@ import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
 import markReviewStarted from '@salesforce/apex/FormCaptureController.markReviewStarted';
 import confirm from '@salesforce/apex/FormCaptureController.confirm';
 import discard from '@salesforce/apex/FormCaptureController.discard';
+import saveFormFile from '@salesforce/apex/FormCaptureController.saveFormFile';
+import { buildPdfFromJpegs, toBase64 } from './pdfBuilder';
 
 const REASONS = {
     illegible: 'Ilegível',
@@ -19,11 +21,32 @@ const REASONS = {
     invalid_value: 'Valor inválido'
 };
 const IMAGE_TYPES = ['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP'];
+// largest file sent through Apex (same limit as FormCaptureService.MAX_ATTACH_BYTES)
+const MAX_UPLOAD_BYTES = 2700000;
+// photos are reduced before joining: the model reads images up to about 1600 px on the long side
+const ENCODINGS = [
+    { maxEdge: 1600, quality: 0.75 },
+    { maxEdge: 1400, quality: 0.62 },
+    { maxEdge: 1200, quality: 0.5 }
+];
+const MAX_PAGES = 12;
+/** File or Blob as bytes (FileReader works in every supported browser). */
+const readBytes = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result));
+    reader.onerror = () => reject(new Error('Não foi possível ler o ficheiro.'));
+    reader.readAsArrayBuffer(blob);
+});
+const isPdfFile = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+const isImageFile = (f) => (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|gif)$/i.test(f.name);
 
 export default class FormCaptureReview extends NavigationMixin(LightningElement) {
     @api recordId;
     @track rows = [];
     @track pendingFiles = [];
+    @track pages = [];
+    showLargeUpload = false;
+    workingMessage = '';
     capture;
     loading = true;
     working = false;
@@ -32,7 +55,8 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     zoomed = false;
     error;
 
-    acceptedFormats = ['.jpg', '.jpeg', '.png', '.heic', '.webp', '.pdf'];
+    acceptedFormats = ['.pdf'];
+    acceptString = '.jpg,.jpeg,.png,.heic,.heif,.webp,.pdf,image/*,application/pdf';
 
     connectedCallback() {
         this.load();
@@ -127,6 +151,9 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     get flaggedCount() { return this.rows.filter((r) => r.flagged).length; }
     get confirmDisabled() { return this.working || (this.warning && !this.warningAcknowledged); }
     get confirmLabel() { return `Confirmar e gravar (${this.applyCount})`; }
+    get hasPages() { return this.pages.length > 0; }
+    get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
+    get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }
 
     // ---------- photo viewer
     prevPhoto() { if (this.photoIndex > 0) this.photoIndex--; }
@@ -143,12 +170,149 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
 
     // ---------- upload / run
     handleUploadFinished() {
-        this.toast('Fotos carregadas', 'Peça ao agente para preencher a ficha, ou clique em "Ler ficha".', 'success');
+        this.showLargeUpload = false;
+        this.toast('Ficha carregada', 'Clique em "Ler ficha".', 'success');
         this.load();
+    }
+
+    /** Photos become pages of one PDF; PDFs are attached as they are. */
+    async handleFilesSelected(event) {
+        const files = Array.from((event.detail && event.detail.files) || event.target.files || []);
+        const images = files.filter((f) => !isPdfFile(f) && isImageFile(f));
+        const pdfs = files.filter(isPdfFile);
+        const other = files.filter((f) => !isPdfFile(f) && !isImageFile(f));
+        if (other.length) {
+            this.toast('Ficheiro não suportado', other.map((f) => f.name).join(', ') + ': use fotos (JPG, PNG) ou PDF.', 'warning');
+        }
+        if (images.length) {
+            const added = await Promise.all(images.map((f) => this.readPage(f)));
+            const all = [...this.pages, ...added.filter((p) => p)];
+            if (!this.pages.length) {
+                // first selection: order by the time each photo was taken, then by name
+                all.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name));
+            }
+            this.pages = this.numberPages(all.slice(0, MAX_PAGES));
+            if (all.length > MAX_PAGES) {
+                this.toast('Demasiadas páginas', `Só são usadas as primeiras ${MAX_PAGES} fotos.`, 'warning');
+            }
+        }
+        if (pdfs.length) {
+            await this.attachPdfs(pdfs);
+        }
+    }
+
+    readPage(file) {
+        return new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve({ key: `${file.name}-${file.lastModified}-${file.size}`, name: file.name, lastModified: file.lastModified, dataUrl: reader.result });
+            reader.onerror = () => {
+                this.toast('Não foi possível abrir a foto', file.name, 'error');
+                resolve(null);
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    numberPages(list) {
+        return list.map((p, i) => ({ ...p, label: `Página ${i + 1}`, first: i === 0, last: i === list.length - 1 }));
+    }
+    movePage(event) {
+        const i = this.pages.findIndex((p) => p.key === event.currentTarget.dataset.key);
+        const j = i + Number(event.currentTarget.dataset.dir);
+        if (i < 0 || j < 0 || j >= this.pages.length) return;
+        const list = [...this.pages];
+        [list[i], list[j]] = [list[j], list[i]];
+        this.pages = this.numberPages(list);
+    }
+    removePage(event) {
+        this.pages = this.numberPages(this.pages.filter((p) => p.key !== event.currentTarget.dataset.key));
+    }
+    clearPages() { this.pages = []; }
+
+    async attachPdfs(pdfs) {
+        this.working = true;
+        try {
+            for (const f of pdfs) {
+                if (f.size > MAX_UPLOAD_BYTES) {
+                    this.showLargeUpload = true;
+                    this.toast('PDF grande', `${f.name} tem mais de 2,7 MB: carregue-o no campo "PDF grande" que apareceu em baixo.`, 'info');
+                } else {
+                    this.workingMessage = `A anexar ${f.name}…`;
+                    // eslint-disable-next-line no-await-in-loop
+                    const bytes = await readBytes(f);
+                    // eslint-disable-next-line no-await-in-loop
+                    await saveFormFile({ recordId: this.recordId, fileName: f.name, base64Data: toBase64(bytes) });
+                }
+            }
+            await this.load();
+        } catch (e) {
+            this.toast('Não foi possível anexar o PDF', this.msg(e), 'error');
+        } finally {
+            this.working = false;
+            this.workingMessage = '';
+        }
+    }
+
+    /** Reduces each photo, joins them into one PDF, attaches it to the record and reads the form. */
+    async handleBuildAndRun() {
+        this.working = true;
+        try {
+            this.workingMessage = 'A juntar as páginas num PDF…';
+            let pdf;
+            for (const enc of ENCODINGS) {
+                // eslint-disable-next-line no-await-in-loop
+                const jpegs = await Promise.all(this.pages.map((p) => this.toJpeg(p.dataUrl, enc.maxEdge, enc.quality)));
+                pdf = buildPdfFromJpegs(jpegs);
+                if (pdf.length <= MAX_UPLOAD_BYTES) break;
+            }
+            if (pdf.length > MAX_UPLOAD_BYTES) {
+                throw new Error('As fotos são demasiado grandes. Tire fotos com menos resolução ou leia a ficha em duas partes.');
+            }
+            const n = this.pages.length;
+            const fileName = `Ficha ${new Date().toISOString().slice(0, 10)} (${n} página${n === 1 ? '' : 's'}).pdf`;
+            this.workingMessage = 'A anexar o PDF da ficha…';
+            await saveFormFile({ recordId: this.recordId, fileName, base64Data: toBase64(pdf) });
+            this.pages = [];
+            this.workingMessage = 'A ler a ficha… pode demorar até um minuto.';
+            await runProposal({ recordId: this.recordId, documentIds: null });
+            await this.load();
+        } catch (e) {
+            this.toast('Não foi possível ler a ficha', this.msg(e), 'error');
+            await this.load();
+        } finally {
+            this.working = false;
+            this.workingMessage = '';
+        }
+    }
+
+    /** One photo as a reduced JPEG (white background, orientation as shown by the browser). */
+    toJpeg(dataUrl, maxEdge, quality) {
+        return new Promise((resolve, reject) => {
+            const img = new Image();
+            img.onload = () => {
+                const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+                const width = Math.max(1, Math.round(img.naturalWidth * scale));
+                const height = Math.max(1, Math.round(img.naturalHeight * scale));
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, width, height);
+                ctx.drawImage(img, 0, 0, width, height);
+                canvas.toBlob((blob) => {
+                    if (!blob) { reject(new Error('Não foi possível converter uma foto.')); return; }
+                    readBytes(blob).then((bytes) => resolve({ bytes, width, height }), reject);
+                }, 'image/jpeg', quality);
+            };
+            img.onerror = () => reject(new Error('Não foi possível abrir uma das fotos (o formato HEIC não é suportado por este navegador: use JPG).'));
+            img.src = dataUrl;
+        });
     }
 
     async handleRun() {
         this.working = true;
+        this.workingMessage = 'A ler a ficha… pode demorar até um minuto.';
         try {
             await runProposal({ recordId: this.recordId, documentIds: null });
             await this.load();
@@ -156,6 +320,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
             this.toast('Não foi possível ler a ficha', this.msg(e), 'error');
         } finally {
             this.working = false;
+            this.workingMessage = '';
         }
     }
 
