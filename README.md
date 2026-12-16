@@ -59,6 +59,20 @@ Página do registo
 ### Criar uma versão do Unlocked Package (para quem mantém o projeto)
 É preciso uma org Dev Hub. O pacote **não tem namespace**, por isso as ações do agente apontam para `apex://ProposeFromFormAction`. Só `force-app/core` entra no pacote; o agente e os exemplos instalam-se a partir da fonte.
 
+### Versão com prefixo e etiquetas próprias
+Algumas orgs exigem um prefixo em todos os componentes do projeto (por ex. `acme_Form_Capture__c`) ou etiquetas noutra língua. O script `scripts/build-variant.py` gera essa versão a partir da fonte, sem alterar o repositório:
+
+```
+python3 scripts/build-variant.py --prefix acme_ --labels variants/example/labels.json \
+    --config config/examples/contact-intake --out ../build/acme
+```
+
+- Recebem o prefixo os objetos, campos, tipos de Custom Metadata, classes Apex, o componente LWC, a custom permission, os permission sets, o Prompt Template, o agente e o relatório.
+- Na configuração da ficha (`--config`, pode repetir-se), só mudam os nomes dos campos dos registos de Custom Metadata. Os valores, como os campos do objeto de destino, ficam iguais.
+- As etiquetas vêm do ficheiro JSON. Copie `variants/example/labels.json` e traduza-o.
+- O script falha se uma etiqueta de campo tiver mais de 40 caracteres ou se ficar algum nome sem prefixo.
+- Gere a versão de novo sempre que o motor mudar, e instale-a a partir da pasta de saída.
+
 ## Estrutura
 
 | Pasta | Conteúdo |
@@ -67,7 +81,8 @@ Página do registo
 | `force-app/agent` | Agente Agent Script `Form_Fill_Agent` (instalado a partir da fonte em cada org) |
 | `config/examples/contact-intake` | Exemplo genérico: ficha de inscrição em papel para o objeto Contacto (todos os tipos de item) |
 | `config/settings` | Configuração que liga o Einstein Generative AI (opcional) |
-| `scripts` | Instalação e ativação |
+| `variants/example` | Exemplo de etiquetas para gerar uma versão com prefixo (ver abaixo) |
+| `scripts` | Instalação, ativação e geração de versões com prefixo |
 | `docs` | Configuração, proteção de dados e teste de leitura |
 
 ## Permission sets
@@ -78,6 +93,11 @@ Na página de registo, defina no componente **Revisão de Ficha** a regra de vis
 
 ## Medição
 `Form_Capture__c` guarda, por ficha: campos propostos, assinalados, corrigidos e gravados, tempo de processamento, início da revisão, e quem confirmou e quando. Com isto pode medir o tempo por ficha, as fichas que entram no Salesforce por mês e a taxa de correção por campo.
+
+## Testes e CI
+- **Apex** (`FormCaptureTest`): os testes criam um utilizador próprio, com o permission set *Form Capture – User*, e correm como esse utilizador. O resultado não depende das permissões de quem faz a instalação. Os campos que a segurança da org não deixa editar não devem ser propostos, e os testes verificam isso.
+- **LWC**: lint (`npm run lint`) e testes Jest (`npm test`) do componente **Revisão de Ficha**.
+- **GitHub Actions**: cada pull request corre o lint e os testes LWC. Os testes Apex também correm quando o repositório tem o segredo `SF_AUTH_URL`, que dá acesso a uma org de integração com Agentforce e Einstein Generative AI ativos. Sem esse segredo, esse passo não corre.
 
 ## Licença
 Apache-2.0, ver [LICENSE](LICENSE). Fornecido "tal como está", sem garantias.

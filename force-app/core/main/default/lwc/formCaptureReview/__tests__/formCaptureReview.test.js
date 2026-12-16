@@ -10,6 +10,8 @@ jest.mock('@salesforce/apex/FormCaptureController.markReviewStarted', () => ({ d
 jest.mock('@salesforce/apex/FormCaptureController.confirm', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.discard', () => ({ default: jest.fn() }), { virtual: true });
 
+// waits for pending promises and re-render (Jest only; the rule targets component code)
+// eslint-disable-next-line @lwc/lwc/no-async-operation
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 const CAPTURE = {
