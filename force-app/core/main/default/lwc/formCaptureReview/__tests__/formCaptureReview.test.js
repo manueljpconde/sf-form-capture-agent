@@ -3,11 +3,16 @@ import FormCaptureReview from 'c/formCaptureReview';
 import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCapture';
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
 import saveFormFile from '@salesforce/apex/FormCaptureController.saveFormFile';
+import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
+import getProgress from '@salesforce/apex/FormCaptureController.getProgress';
+import confirm from '@salesforce/apex/FormCaptureController.confirm';
 import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
 
 jest.mock('@salesforce/apex/FormCaptureController.getLatestCapture', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.getPendingFiles', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.getConfirmedForms', () => ({ default: jest.fn(() => Promise.resolve([])) }), { virtual: true });
+jest.mock('@salesforce/apex/FormCaptureController.getProgress', () => ({ default: jest.fn(() => Promise.resolve({ done: 0, total: 0 })) }), { virtual: true });
+jest.mock('lightning/uiRecordApi', () => ({ notifyRecordUpdateAvailable: jest.fn(() => Promise.resolve()) }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.runProposal', () => ({ default: jest.fn() }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.markReviewStarted', () => ({ default: jest.fn(() => Promise.resolve()) }), { virtual: true });
 jest.mock('@salesforce/apex/FormCaptureController.confirm', () => ({ default: jest.fn() }), { virtual: true });
@@ -73,6 +78,49 @@ describe('c-form-capture-review', () => {
         expect(saveFormFile.mock.calls[0][0].base64Data.startsWith('JVBERi0')).toBe(true);
         const build = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Juntar páginas e ler ficha');
         expect(build).toBeTruthy();
+    });
+
+    it('mostra um painel de progresso bem visível enquanto lê a ficha', async () => {
+        getLatestCapture.mockResolvedValue(null);
+        getPendingFiles.mockResolvedValue([{ versionId: '068000000000001', documentId: '069000000000001', title: 'ficha', fileType: 'PDF' }]);
+        runProposal.mockReturnValue(new Promise(() => {})); // still reading
+        const el = createElement('c-form-capture-review', { is: FormCaptureReview });
+        el.recordId = 'a0c000000000001';
+        document.body.appendChild(el);
+        await flush(); await flush();
+        const read = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => b.label === 'Ler ficha');
+        read.click();
+        await flush();
+        const busy = el.shadowRoot.querySelector('.busy');
+        expect(busy).not.toBeNull();
+        expect(busy.getAttribute('role')).toBe('status');
+        expect(el.shadowRoot.querySelector('.busy-title').textContent).toContain('A ler a ficha');
+        expect(el.shadowRoot.querySelector('lightning-spinner')).not.toBeNull();
+    });
+
+    it('ao gravar celebra e, ao atingir um marco, celebra em grande', async () => {
+        getLatestCapture.mockResolvedValueOnce(CAPTURE).mockResolvedValue(null);
+        getPendingFiles.mockResolvedValue([]);
+        getProgress.mockResolvedValueOnce({ done: 9, total: 100, objectLabel: 'Avaliações Diagnósticas' })
+            .mockResolvedValue({ done: 10, total: 100, objectLabel: 'Avaliações Diagnósticas' });
+        confirm.mockResolvedValue(5);
+        const el = createElement('c-form-capture-review', { is: FormCaptureReview });
+        el.recordId = 'a0c000000000001';
+        document.body.appendChild(el);
+        await flush(); await flush();
+        const ack = [...el.shadowRoot.querySelectorAll('lightning-input')].find((i) => i.label === 'Confirmo que esta ficha pertence a este registo');
+        ack.checked = true;
+        ack.dispatchEvent(new CustomEvent('change'));
+        await flush();
+        const btn = [...el.shadowRoot.querySelectorAll('lightning-button')].find((b) => (b.label || '').startsWith('Confirmar'));
+        btn.click();
+        // eslint-disable-next-line no-await-in-loop
+        for (let i = 0; i < 6; i++) await flush();
+        const banner = el.shadowRoot.querySelector('.celebration');
+        expect(banner).not.toBeNull();
+        expect(banner.classList.contains('celebration-big')).toBe(true);
+        expect(el.shadowRoot.querySelector('.celebration-title').textContent).toContain('Marco atingido: 10 avaliações diagnósticas');
+        expect(el.shadowRoot.querySelector('.progress').textContent).toContain('10 de 100');
     });
 
     it('depois de gravar mostra a ficha gravada e o link para a abrir', async () => {

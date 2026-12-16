@@ -5,6 +5,8 @@ import { notifyRecordUpdateAvailable } from 'lightning/uiRecordApi';
 import getLatestCapture from '@salesforce/apex/FormCaptureController.getLatestCapture';
 import getPendingFiles from '@salesforce/apex/FormCaptureController.getPendingFiles';
 import getConfirmedForms from '@salesforce/apex/FormCaptureController.getConfirmedForms';
+import getProgress from '@salesforce/apex/FormCaptureController.getProgress';
+import { launchConfetti, milestoneCrossed } from './celebrate';
 import runProposal from '@salesforce/apex/FormCaptureController.runProposal';
 import markReviewStarted from '@salesforce/apex/FormCaptureController.markReviewStarted';
 import confirm from '@salesforce/apex/FormCaptureController.confirm';
@@ -47,8 +49,13 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     @track pendingFiles = [];
     @track pages = [];
     @track confirmed = [];
+    progress;
+    celebration;
     showLargeUpload = false;
     workingMessage = '';
+    workingStep = 0;
+    elapsed = 0;
+    timer;
     capture;
     loading = true;
     working = false;
@@ -64,15 +71,46 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         this.load();
     }
 
+    disconnectedCallback() {
+        this.stopWorking();
+    }
+
+    // ---------- progress panel
+    startWorking(message, step = 0) {
+        this.working = true;
+        this.workingMessage = message;
+        this.workingStep = step;
+        this.elapsed = 0;
+        clearInterval(this.timer);
+        // eslint-disable-next-line @lwc/lwc/no-async-operation
+        this.timer = setInterval(() => { this.elapsed += 1; }, 1000);
+    }
+    setStep(message, step) {
+        this.workingMessage = message;
+        this.workingStep = step;
+    }
+    stopWorking() {
+        clearInterval(this.timer);
+        this.timer = undefined;
+        this.working = false;
+        this.workingMessage = '';
+        this.workingStep = 0;
+    }
+    get showSteps() { return this.workingStep > 0; }
+    get stepValue() { return String(this.workingStep); }
+    get elapsedLabel() { return `${this.elapsed} s`; }
+
     async load() {
         this.loading = true;
         this.error = undefined;
         try {
-            const [cap, files, done] = await Promise.all([
+            const [cap, files, done, progress] = await Promise.all([
                 getLatestCapture({ recordId: this.recordId }),
                 getPendingFiles({ recordId: this.recordId }),
-                getConfirmedForms({ recordId: this.recordId })
+                getConfirmedForms({ recordId: this.recordId }),
+                getProgress({ recordId: this.recordId }).catch(() => null)
             ]);
+            this.progress = progress;
             this.capture = cap;
             this.pendingFiles = files || [];
             this.confirmed = (done || []).map((c) => ({
@@ -162,6 +200,37 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     get confirmLabel() { return `Confirmar e gravar (${this.applyCount})`; }
     get hasPages() { return this.pages.length > 0; }
     get hasConfirmed() { return this.confirmed.length > 0; }
+    get hasProgress() { return !!(this.progress && this.progress.total > 0); }
+    get progressPercent() { return this.hasProgress ? Math.round((100 * this.progress.done) / this.progress.total) : 0; }
+    get progressLabel() {
+        if (!this.hasProgress) return '';
+        const label = (this.progress.objectLabel || 'registos').toLowerCase();
+        return `${this.progress.done} de ${this.progress.total} ${label} com ficha gravada (${this.progressPercent}%)`;
+    }
+    get celebrationClass() { return this.celebration && this.celebration.big ? 'celebration celebration-big slds-m-bottom_small' : 'celebration slds-m-bottom_small'; }
+    dismissCelebration() { this.celebration = undefined; }
+
+    /** Message + confetti after a confirmation that saved at least one field; bigger on milestones. */
+    celebrate(saved, before) {
+        const p = this.progress || { done: 0, total: 0 };
+        const label = (p.objectLabel || 'registos').toLowerCase();
+        const milestone = milestoneCrossed(before, p.done, p.total);
+        const remaining = Math.max(0, p.total - p.done);
+        let title = 'Ficha passada para o Salesforce';
+        let detail = `${saved} campo(s) gravado(s). Menos uma ficha só em papel.`;
+        if (milestone && milestone.kind === 'share' && milestone.value === 100) {
+            title = `Arquivo completo: todas as ${label} têm ficha gravada!`;
+            detail = 'Obrigado a toda a equipa.';
+        } else if (milestone) {
+            title = milestone.kind === 'count'
+                ? `Marco atingido: ${milestone.value} ${label} com ficha gravada!`
+                : `Marco atingido: ${milestone.value}% das ${label} com ficha gravada!`;
+            detail = `${saved} campo(s) gravado(s) nesta ficha. Faltam ${remaining}.`;
+        }
+        this.celebration = { title, detail, big: !!milestone };
+        // after the banner renders, burst over the card
+        Promise.resolve().then(() => launchConfetti(this.template.querySelector('canvas.confetti'), { big: !!milestone }));
+    }
     get pagesTitle() { return `Páginas da ficha (${this.pages.length}): confirme a ordem`; }
     get isPdfPhoto() { return this.currentPhoto && (this.currentPhoto.fileType || '').toUpperCase() === 'PDF'; }
 
@@ -196,6 +265,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
 
     /** Photos become pages of one PDF; PDFs are attached as they are. */
     async handleFilesSelected(event) {
+        this.celebration = undefined;
         const files = Array.from((event.detail && event.detail.files) || event.target.files || []);
         const images = files.filter((f) => !isPdfFile(f) && isImageFile(f));
         const pdfs = files.filter(isPdfFile);
@@ -249,14 +319,14 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     clearPages() { this.pages = []; }
 
     async attachPdfs(pdfs) {
-        this.working = true;
+        this.startWorking('A anexar o PDF…');
         try {
             for (const f of pdfs) {
                 if (f.size > MAX_UPLOAD_BYTES) {
                     this.showLargeUpload = true;
                     this.toast('PDF grande', `${f.name} tem mais de 2,7 MB: carregue-o no campo "PDF grande" que apareceu em baixo.`, 'info');
                 } else {
-                    this.workingMessage = `A anexar ${f.name}…`;
+                    this.setStep(`A anexar ${f.name}…`, 0);
                     // eslint-disable-next-line no-await-in-loop
                     const bytes = await readBytes(f);
                     // eslint-disable-next-line no-await-in-loop
@@ -267,16 +337,14 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         } catch (e) {
             this.toast('Não foi possível anexar o PDF', this.msg(e), 'error');
         } finally {
-            this.working = false;
-            this.workingMessage = '';
+            this.stopWorking();
         }
     }
 
     /** Reduces each photo, joins them into one PDF, attaches it to the record and reads the form. */
     async handleBuildAndRun() {
-        this.working = true;
+        this.startWorking('A juntar as páginas num PDF…', 1);
         try {
-            this.workingMessage = 'A juntar as páginas num PDF…';
             let pdf;
             for (const enc of ENCODINGS) {
                 // eslint-disable-next-line no-await-in-loop
@@ -292,18 +360,17 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
             const pad = (v) => String(v).padStart(2, '0');
             const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}h${pad(now.getMinutes())}`;
             const fileName = `Ficha ${stamp} (${n} página${n === 1 ? '' : 's'}).pdf`;
-            this.workingMessage = 'A anexar o PDF da ficha…';
+            this.setStep('A anexar o PDF da ficha…', 2);
             await saveFormFile({ recordId: this.recordId, fileName, base64Data: toBase64(pdf) });
             this.pages = [];
-            this.workingMessage = 'A ler a ficha… pode demorar até um minuto.';
+            this.setStep('A ler a ficha… pode demorar até um minuto.', 3);
             await runProposal({ recordId: this.recordId, documentIds: null });
             await this.load();
         } catch (e) {
             this.toast('Não foi possível ler a ficha', this.msg(e), 'error');
             await this.load();
         } finally {
-            this.working = false;
-            this.workingMessage = '';
+            this.stopWorking();
         }
     }
 
@@ -333,16 +400,14 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     }
 
     async handleRun() {
-        this.working = true;
-        this.workingMessage = 'A ler a ficha… pode demorar até um minuto.';
+        this.startWorking('A ler a ficha… pode demorar até um minuto.');
         try {
             await runProposal({ recordId: this.recordId, documentIds: null });
             await this.load();
         } catch (e) {
             this.toast('Não foi possível ler a ficha', this.msg(e), 'error');
         } finally {
-            this.working = false;
-            this.workingMessage = '';
+            this.stopWorking();
         }
     }
 
@@ -367,21 +432,26 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
     // ---------- confirm / discard
     async handleConfirm() {
         const decisions = this.rows.map((r) => ({ fieldApiName: r.key, value: r.value, apply: r.apply }));
-        this.working = true;
+        this.startWorking('A gravar no registo…');
+        const before = this.progress ? this.progress.done : 0;
         try {
             const saved = await confirm({ captureId: this.capture.captureId, decisionsJson: JSON.stringify(decisions), warningAcknowledged: this.warningAcknowledged });
-            this.toast('Registo atualizado', `${saved} campo(s) gravado(s). Ficou registado quem confirmou e quando.`, 'success');
             await notifyRecordUpdateAvailable([{ recordId: this.recordId }]);
             await this.load();
+            if (saved > 0) {
+                this.celebrate(saved, before);
+            } else {
+                this.toast('Proposta fechada', 'Nenhum campo foi alterado: o registo já tinha estes valores.', 'info');
+            }
         } catch (e) {
             this.toast('Não foi possível gravar', this.msg(e), 'error');
         } finally {
-            this.working = false;
+            this.stopWorking();
         }
     }
 
     async handleDiscard() {
-        this.working = true;
+        this.startWorking('A descartar a proposta…');
         try {
             await discard({ captureId: this.capture.captureId });
             this.toast('Proposta descartada', 'Nada foi gravado no registo.', 'info');
@@ -389,7 +459,7 @@ export default class FormCaptureReview extends NavigationMixin(LightningElement)
         } catch (e) {
             this.toast('Erro', this.msg(e), 'error');
         } finally {
-            this.working = false;
+            this.stopWorking();
         }
     }
 

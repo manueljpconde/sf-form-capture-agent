@@ -3,12 +3,43 @@
         <div slot="actions">
             <lightning-button-icon icon-name="utility:refresh" alternative-text="Atualizar" title="Atualizar" onclick={handleRefresh}></lightning-button-icon>
         </div>
-        <div class="slds-p-horizontal_medium slds-p-bottom_medium">
+        <div class="stage slds-p-horizontal_medium slds-p-bottom_medium">
+            <canvas class="confetti" aria-hidden="true"></canvas>
+            <template lwc:if={celebration}>
+                <div class={celebrationClass} role="status" aria-live="polite">
+                    <lightning-icon icon-name="utility:success" size="small" variant="success" class="slds-m-right_small"></lightning-icon>
+                    <div class="celebration-text">
+                        <div class="celebration-title">{celebration.title}</div>
+                        <div>{celebration.detail}</div>
+                    </div>
+                    <lightning-button-icon icon-name="utility:close" variant="bare" alternative-text="Fechar" onclick={dismissCelebration}></lightning-button-icon>
+                </div>
+            </template>
             <template lwc:if={loading}>
                 <lightning-spinner alternative-text="A carregar" size="small"></lightning-spinner>
             </template>
             <template lwc:if={error}>
                 <div class="slds-text-color_error">{error}</div>
+            </template>
+
+            <!-- progress panel: very visible while a form is being joined, attached or read -->
+            <template lwc:if={working}>
+                <div class="busy slds-m-bottom_medium" role="status" aria-live="polite">
+                    <div class="busy-spinner">
+                        <lightning-spinner alternative-text="A processar" size="medium" variant="brand"></lightning-spinner>
+                    </div>
+                    <div class="busy-text">
+                        <div class="busy-title">{workingMessage}</div>
+                        <div class="busy-sub">{elapsedLabel} · Não feche nem saia desta página.</div>
+                        <template lwc:if={showSteps}>
+                            <lightning-progress-indicator current-step={stepValue} type="base" class="slds-m-top_small">
+                                <lightning-progress-step label="Juntar páginas" value="1"></lightning-progress-step>
+                                <lightning-progress-step label="Anexar PDF" value="2"></lightning-progress-step>
+                                <lightning-progress-step label="Ler a ficha" value="3"></lightning-progress-step>
+                            </lightning-progress-indicator>
+                        </template>
+                    </div>
+                </div>
             </template>
 
             <!-- no proposal yet: upload + run -->
@@ -24,6 +55,12 @@
                                 </template>
                             </div>
                         </template>
+                    </div>
+                </template>
+                <template lwc:if={hasProgress}>
+                    <div class="progress slds-m-bottom_small">
+                        <div class="slds-text-body_small slds-m-bottom_xx-small">{progressLabel}</div>
+                        <lightning-progress-bar value={progressPercent} size="medium" variant="circular"></lightning-progress-bar>
                     </div>
                 </template>
                 <p class="slds-m-bottom_small">Carregue a ficha em papel: uma foto por página, ou um PDF. As fotos são juntas num só PDF, pela ordem que indicar.</p>
@@ -69,9 +106,6 @@
                     <lightning-button variant="brand" label="Ler ficha" icon-name="utility:magicwand" onclick={handleRun} disabled={working}></lightning-button>
                 </template>
 
-                <template lwc:if={working}>
-                    <div class="slds-m-top_x-small slds-text-color_weak">{workingMessage}</div>
-                </template>
             </template>
 
             <!-- proposal review -->

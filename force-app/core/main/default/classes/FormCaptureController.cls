@@ -85,6 +85,36 @@ public with sharing class FormCaptureController {
         }
     }
 
+    public class ProgressView {
+        @AuraEnabled public Integer done = 0;
+        @AuraEnabled public Integer total = 0;
+        @AuraEnabled public String objectLabel;
+    }
+
+    /**
+     * Team progress for this object: how many records already have a confirmed form, out of the records the
+     * user can see. "done" is an aggregate over all users' confirmed readings (only a count, no record data),
+     * so the team sees its shared progress even though each proposal is private to its author.
+     */
+    @AuraEnabled
+    public static ProgressView getProgress(Id recordId) {
+        try {
+            ProgressView v = new ProgressView();
+            if (!FormCaptureService.canUse() || recordId == null) { return v; }
+            Schema.DescribeSObjectResult d = recordId.getSObjectType().getDescribe();
+            String objectName = d.getName();
+            v.objectLabel = d.getLabelPlural();
+            v.total = Database.countQuery('SELECT COUNT() FROM ' + objectName, AccessLevel.USER_MODE);
+            List<AggregateResult> ars = [SELECT COUNT_DISTINCT(Target_Record_Id__c) c FROM Form_Capture__c
+                                         WHERE Status__c = 'Confirmed' AND Target_Object__c = :objectName WITH SYSTEM_MODE];
+            AggregateResult ar = ars[0];
+            v.done = Math.min((Integer) ar.get('c'), v.total);
+            return v;
+        } catch (Exception e) {
+            throw new AuraHandledException(e.getMessage());
+        }
+    }
+
     @AuraEnabled
     public static List<Map<String, String>> getPendingFiles(Id recordId) {
         try {
